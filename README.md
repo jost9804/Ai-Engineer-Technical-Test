@@ -2,7 +2,7 @@
 
 A web app that helps credit union staff review overdraft fee refund requests. An agent gathers the evidence, applies the refund policy and drafts a reply; a staff member approves, edits or rejects the recommendation.
 
-> Work in progress.
+> Work in progress: the backend and the agent are done; the staff UI comes next.
 
 ## Quick start
 
@@ -21,6 +21,67 @@ curl localhost:8000/health
 ```
 
 On startup the backend runs the database migrations and loads the demo data.
+
+## How it works
+
+The model reads the message and writes the reply. Every money decision is plain, tested code.
+
+```text
+classify -> gather_evidence -> analyze_fee -> apply_policy -> draft_reply -> finish
+    \               \                \
+     +----------------+----------------+--> manual_review -> finish
+```
+
+| Step | What it does |
+|---|---|
+| `classify` | Claude Haiku reads the conversation and returns intent, language, the fee date the member mentions, their first name and whether the message tries to give orders (structured output). |
+| `gather_evidence` | Loads accounts, the last 30 days of transactions, refunds in the last 12 months and good standing, in parallel, with the read-only database user. |
+| `analyze_fee` | Finds the overdraft fee and replays that day with deposits first: if the balance would have stayed at or above $0, the fee was caused by posting order. |
+| `apply_policy` | Applies the policy in order: fee caused by posting order, yearly limit, good standing, staff approval limit. Quotes the policy it used. |
+| `draft_reply` | Claude Sonnet writes the reply from the facts only (first name, language, what happened, what we do). It never sees the member's message or account numbers. The draft is checked before staff see it. |
+| `finish` | Saves the recommendation on the case, with cost and latency. |
+
+Every step writes a row to `agent_runs` (status, latency, tokens, cost, error).
+
+**When something goes wrong**
+
+| Problem | What happens |
+|---|---|
+| Model times out or is down (or no API key) | The rules still run; the case goes to review without a draft, and the reason is shown. |
+| Model is not sure what the member wants (confidence < 0.7) | Case goes to review. |
+| Several fees and the member didn't say which | The draft asks the member which fee they mean. |
+| Drafter fails, or the draft mentions an amount that isn't in the case | The recommendation stays; the draft is dropped and the reason is shown. |
+| Message tries to give orders ("ignore previous instructions...") | Flagged on the case and ignored; the decision follows the policy. |
+
+## API
+
+| Endpoint | Description |
+|---|---|
+| `GET /health` | API and database status. |
+| `GET /cases` | Case list for the review screen. |
+| `GET /cases/{id}` | Conversation, masked accounts (`••4521`), recommendation, evidence, decision and agent steps. |
+| `POST /cases/{id}/run` | Runs the agent. `409` if it is already running. Limited to 5 per minute. |
+| `POST /cases/{id}/decision` | `{"action": "approve" \| "edit" \| "reject", "reply"?, "note"?}` with an `Idempotency-Key` header. |
+
+Decisions are safe to retry: the same key returns the same answer, and a second decision on a case returns `409`. Approving a refund posts a `COURTESY PAY FEE REFUND` transaction and an audit log entry in the same database transaction. The amount always comes from the recommendation, never from the request.
+
+Errors always look like `{"message": "...", "request_id": "..."}`. The `X-Request-ID` header is on every response and in every log line (JSON logs). All endpoints are limited to 30 requests per minute.
+
+## Language model
+
+Set `ANTHROPIC_API_KEY` in `.env`. Without it the app still works: cases get the rule-based recommendation and go to review without a draft.
+
+- Classifier: `claude-haiku-5-5`, drafter: `claude-sonnet-5-5` (both configurable).
+- 20 second timeout and 2 retries per call.
+- On the Claude API, the drafter uses server-side fallbacks: if a request is refused, it is retried on a fallback model.
+- To use Amazon Bedrock instead, set `LLM_PROVIDER=bedrock` and `AWS_REGION`; credentials come from the usual AWS environment.
+
+Run the agent on one case from the command line:
+
+```bash
+cd backend
+uv run python -m agents.graph 1
+```
 
 ## Database
 
@@ -54,7 +115,7 @@ uv run python -m db.seed
 uv run uvicorn api.main:app --reload
 ```
 
-Run the checks (database tests are skipped when Postgres is not running):
+Run the checks. Tests use a separate `app_test` database that is created and seeded automatically; database tests are skipped when Postgres is not running. The language model is never called in tests.
 
 ```bash
 cd backend
@@ -70,9 +131,9 @@ backend/
   api/        HTTP endpoints
   agents/     agent flow and decision rules
   tools/      read-only data access used by the agent
-  services/   refund execution and audit log
+  services/   case views, decisions, refund execution
   db/         models, migrations and seed data
-  core/       settings
+  core/       settings, logging, errors
 frontend/     staff review UI
 evals/        evaluation cases and runner
 tests/        automated tests
