@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-navy: #001d3d;
+  --color-navy-soft: #1f3a5a;
+  --color-terracotta: #dc634b;
+  --color-terracotta-dark: #c0513b;
+  --color-clay: #efeeed;
+  --color-ink: #1c2530;
+  --color-muted: #5f6b78;
+  --color-ok: #2f7d5b;
+  --color-warn: #a35a00;
+
+  --font-sans:
+    'Public Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ease-out-soft: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+body {
+  @apply bg-clay text-ink antialiased;
+}
+
+/* Subtle, short transitions everywhere; nothing moves for users who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+/* Small shared pieces. Defined with @utility so they can build on each other. */
+@utility link {
+  @apply font-medium text-navy underline decoration-navy/30 underline-offset-4 transition-colors duration-150 hover:decoration-navy;
+}
+
+@utility focus-ring {
+  @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy;
+}
+
+@utility btn {
+  @apply focus-ring inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility btn-primary {
+  @apply btn bg-terracotta text-white hover:bg-terracotta-dark;
+}
+
+@utility btn-secondary {
+  @apply btn border border-navy/20 bg-white text-navy hover:border-navy/40 hover:bg-clay/60;
+}
+
+@utility btn-quiet {
+  @apply btn text-muted hover:bg-clay/70 hover:text-ink;
+}

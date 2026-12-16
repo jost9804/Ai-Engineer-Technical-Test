@@ -1,0 +1,59 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { request } from './client'
+import type {
+  CaseDetail,
+  CaseSummary,
+  DecisionInput,
+  DecisionResult,
+  Recommendation,
+} from './types'
+
+export const caseKeys = {
+  all: ['cases'] as const,
+  detail: (id: number) => ['cases', id] as const,
+}
+
+export function useCases() {
+  return useQuery({
+    queryKey: caseKeys.all,
+    queryFn: () => request<CaseSummary[]>('/cases'),
+    refetchInterval: 15_000,
+  })
+}
+
+export function useCase(id: number | null) {
+  return useQuery({
+    queryKey: caseKeys.detail(id ?? 0),
+    queryFn: () => request<CaseDetail>(`/cases/${id}`),
+    enabled: id !== null,
+  })
+}
+
+export function useRunCase(id: number) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => request<Recommendation>(`/cases/${id}/run`, { method: 'POST' }),
+    onSettled: () => client.invalidateQueries({ queryKey: caseKeys.all }),
+  })
+}
+
+export interface DecideVariables extends DecisionInput {
+  /** Created once per click, so a retried request can't post a second refund. */
+  idempotencyKey: string
+}
+
+export function useDecideCase(id: number) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ idempotencyKey, ...body }: DecideVariables) =>
+      request<DecisionResult>(`/cases/${id}/decision`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: { 'Idempotency-Key': idempotencyKey },
+      }),
+    // A lost connection is safe to retry: the same key returns the same decision.
+    retry: (failures, error) => failures < 2 && 'status' in error && error.status === 0,
+    onSettled: () => client.invalidateQueries({ queryKey: caseKeys.all }),
+  })
+}

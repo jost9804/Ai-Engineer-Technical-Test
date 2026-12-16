@@ -2,7 +2,7 @@
 
 A web app that helps credit union staff review overdraft fee refund requests. An agent gathers the evidence, applies the refund policy and drafts a reply; a staff member approves, edits or rejects the recommendation.
 
-> Work in progress: the backend and the agent are done; the staff UI comes next.
+> Work in progress: evaluations and architecture docs come next.
 
 ## Quick start
 
@@ -12,6 +12,8 @@ Requirements: Docker Desktop.
 cp .env.example .env
 docker compose up --build
 ```
+
+Open the review screen at http://localhost:5173. Pick a request: it is analyzed as soon as you open it, and you can approve, edit or reject the suggested decision.
 
 Check that the API is running:
 
@@ -67,6 +69,14 @@ Decisions are safe to retry: the same key returns the same answer, and a second 
 
 Errors always look like `{"message": "...", "request_id": "..."}`. The `X-Request-ID` header is on every response and in every log line (JSON logs). All endpoints are limited to 30 requests per minute.
 
+## Review screen
+
+- **Queue** on the left: open requests and decided ones, with status, suggested refund and a mark on messages that tried to give instructions.
+- **Request** on the right, in the order staff need it: the member's message, the suggested decision and its reason, what we found (the fee day in posting order, the same day replayed with deposits first, the policy checks and the exact policy text), the reply, and the actions.
+- **Actions**: approve and send the drafted reply, edit it first, or reject the recommendation. Each click creates its own `Idempotency-Key`, so a retried request can't refund twice. A typical refund takes two clicks: open the request, approve.
+- **See how this was decided** lists each agent step with its time and cost.
+- Errors show the server's message and a reference (the request ID) to share with support.
+
 ## Language model
 
 Set `ANTHROPIC_API_KEY` in `.env`. Without it the app still works: cases get the rule-based recommendation and go to review without a draft.
@@ -115,6 +125,14 @@ uv run python -m db.seed
 uv run uvicorn api.main:app --reload
 ```
 
+Frontend (Node 20 or newer), in a second terminal. Vite forwards `/api` to the backend on port 8000:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
 Run the checks. Tests use a separate `app_test` database that is created and seeded automatically; database tests are skipped when Postgres is not running. The language model is never called in tests.
 
 ```bash
@@ -122,6 +140,12 @@ cd backend
 uv run pytest
 uv run ruff check . ../tests
 uv run mypy .
+
+cd ../frontend
+npm run lint
+npm run format:check
+npm test
+npm run build
 ```
 
 ## Project structure
@@ -134,7 +158,7 @@ backend/
   services/   case views, decisions, refund execution
   db/         models, migrations and seed data
   core/       settings, logging, errors
-frontend/     staff review UI
+frontend/     staff review screen (React, TanStack Query, Tailwind)
 evals/        evaluation cases and runner
 tests/        automated tests
 docs/         architecture and agent flow diagrams
