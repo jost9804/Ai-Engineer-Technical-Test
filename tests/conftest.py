@@ -6,6 +6,7 @@ running, the database tests are skipped and the unit tests still run.
 """
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -50,7 +51,12 @@ def _prepare_database(test_db: str) -> bool:
         return False
 
     command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
+    reseed()
+    return True
 
+
+def reseed() -> None:
+    """Put the test database back to the freshly seeded demo data."""
     from sqlalchemy.orm import Session
 
     from db.seed import seed_members, seed_policies
@@ -60,9 +66,16 @@ def _prepare_database(test_db: str) -> bool:
         session.execute(text(f"TRUNCATE {DATA_TABLES} RESTART IDENTITY CASCADE"))
         seed_policies(session)
         seed_members(session)
-    return True
 
 
 def pytest_configure(config: pytest.Config) -> None:
     test_db = _use_test_database()
     os.environ["TEST_DATABASE_READY"] = "1" if _prepare_database(test_db) else "0"
+
+
+@pytest.fixture
+def fresh_data() -> Iterator[None]:
+    """For tests that decide cases or post refunds: start and end on clean demo data."""
+    reseed()
+    yield
+    reseed()

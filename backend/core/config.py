@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     staff_refund_limit: float = 50.0
     max_refunds_per_year: int = 2
 
+    cors_origins: list[str] = ["http://localhost:5173"]
+    rate_limit_default: str = "30/minute"
+    rate_limit_run: str = "5/minute"
+
 
 @lru_cache
 def get_settings() -> Settings:

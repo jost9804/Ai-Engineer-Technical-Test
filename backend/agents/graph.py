@@ -43,6 +43,7 @@ from agents.rules import (
 from agents.schemas import CaseRecommendation, FeeView, PolicyQuote
 from core.config import get_settings
 from core.errors import Conflict, NotFound
+from core.logging import configure_logging
 from db.models import AgentRun, Case
 from db.session import get_engine
 from tools.evidence import (
@@ -443,4 +444,5 @@ async def run_case(case_id: int, today: date | None = None) -> dict[str, Any]:
 if __name__ == "__main__":
     if len(sys.argv) != 2 or not sys.argv[1].isdigit():
         sys.exit("Usage: python -m agents.graph <case_id>")
+    configure_logging()
     print(json.dumps(asyncio.run(run_case(int(sys.argv[1]))), indent=2, ensure_ascii=False))
