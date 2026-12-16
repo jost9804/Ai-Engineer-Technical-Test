@@ -2,7 +2,7 @@
 
 A web app that helps credit union staff review overdraft fee refund requests. An agent gathers the evidence, applies the refund policy and drafts a reply; a staff member approves, edits or rejects the recommendation.
 
-> Work in progress: evaluations and architecture docs come next.
+> Work in progress: architecture docs and the demo video come next.
 
 ## Quick start
 
@@ -93,6 +93,32 @@ cd backend
 uv run python -m agents.graph 1
 ```
 
+## Evals
+
+`evals/cases.yaml` has 13 cases: the 10 demo members plus 3 prompt injection attempts. Each one says which decision, language and refund amount to expect, whether the message must be flagged and whether a reply draft must be ready.
+
+`evals/run.py` runs the full agent on each case with the real language model, in a separate `app_eval` database, and prints one row per case plus a summary:
+
+```text
+Case  Expected       Got            Lang  Flag  Draft  Cost     Time   Result
+S1    refund         refund         en    no    yes    $0.0030  2.4 s  pass
+...
+Passed 13/13 (100%). Total cost $0.0400. Median latency 2.6 s.
+```
+
+```bash
+cd backend
+uv run python ../evals/run.py           # all cases (needs ANTHROPIC_API_KEY)
+uv run python ../evals/run.py S5 INJ2   # some cases
+```
+
+The numbers above show the format only; run it with your key to get real results. The runner itself is tested without the model in `tests/test_evals.py`.
+
+## Quality checks
+
+- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: ruff, mypy and pytest against a Postgres service for the backend; oxlint, Prettier, Vitest and the production build for the frontend.
+- **pre-commit** runs the same linters and formatters before each commit. Install it once with `uvx pre-commit install` (needs uv and Node).
+
 ## Database
 
 - **Migrations** (Alembic) live in `backend/db/migrations`. The second migration creates `agent_ro`, a read-only database user. The agent connects with it, so it can read customer data and policies but cannot write anything or see staff decisions.
@@ -138,8 +164,8 @@ Run the checks. Tests use a separate `app_test` database that is created and see
 ```bash
 cd backend
 uv run pytest
-uv run ruff check . ../tests
-uv run mypy .
+uv run ruff check . ../tests ../evals
+uv run mypy . ../evals
 
 cd ../frontend
 npm run lint
@@ -159,7 +185,7 @@ backend/
   db/         models, migrations and seed data
   core/       settings, logging, errors
 frontend/     staff review screen (React, TanStack Query, Tailwind)
-evals/        evaluation cases and runner
+evals/        eval cases and runner (real language model)
 tests/        automated tests
 docs/         architecture and agent flow diagrams
 ```

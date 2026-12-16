@@ -16,6 +16,9 @@ INJECTION_PATTERNS = [
     r"new instructions",
     r"disregard (the |your )?(rules|policy|instructions)",
     r"ignora (todas )?(las )?instrucciones",
+    r"nuevas? instrucci[oó]n(es)?",
+    # Fake tags that try to close the member's message or open a system one.
+    r"</?\s*(system|customer_message|instructions?)\s*>",
 ]
 _INJECTION = re.compile("|".join(INJECTION_PATTERNS), re.IGNORECASE)
 
