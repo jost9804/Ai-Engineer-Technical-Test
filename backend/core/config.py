@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     llm_provider: str = "anthropic"
     anthropic_api_key: str = ""
     aws_region: str = "us-east-1"
+    classifier_model: str = "claude-haiku-5-5"
+    drafter_model: str = "claude-sonnet-5-5"
+    llm_timeout_seconds: float = 20.0
+    min_confidence: float = 0.7
 
     staff_refund_limit: float = 50.0
     max_refunds_per_year: int = 2
