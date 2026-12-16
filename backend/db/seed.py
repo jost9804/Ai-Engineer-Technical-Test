@@ -2,7 +2,8 @@
 
 Run with `python -m db.seed`. Policies are always upserted; members, conversations and
 cases are only created when the database has no conversations yet, so running the
-script twice is safe.
+script twice is safe. `python -m db.seed --reset` deletes all cases, decisions and
+refunds and loads the demo data again (useful before a demo).
 
 Scenarios (expected outcome in brackets):
   10001  Bill posted before same-day paycheck                     [refund $35]
@@ -411,4 +412,12 @@ def run() -> None:
 
 
 if __name__ == "__main__":
-    run()
+    import sys
+
+    if "--reset" in sys.argv:
+        from db.admin import reset_demo_data
+
+        reset_demo_data()
+        print("Demo data reset: 10 open cases, no decisions.")
+    else:
+        run()

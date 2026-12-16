@@ -2,7 +2,7 @@
 
 A web app that helps credit union staff review overdraft fee refund requests. An agent gathers the evidence, applies the refund policy and drafts a reply; a staff member approves, edits or rejects the recommendation.
 
-> Work in progress: architecture docs and the demo video come next.
+Built for the "Agentic Fee Refund System" exercise: FastAPI, PostgreSQL, LangGraph and Claude on the backend, React on the frontend.
 
 ## Quick start
 
@@ -22,17 +22,23 @@ curl localhost:8000/health
 # {"status":"ok","database":"ok"}
 ```
 
-On startup the backend runs the database migrations and loads the demo data.
+On startup the backend runs the database migrations and loads the demo data. To start the demo over (all cases open, no refunds), run `docker compose exec backend python -m db.seed --reset`.
 
 ## How it works
 
-The model reads the message and writes the reply. Every money decision is plain, tested code.
+The model reads the message and writes the reply. Every money decision is plain, tested code, and a person approves every outcome.
 
-```text
-classify -> gather_evidence -> analyze_fee -> apply_policy -> draft_reply -> finish
-    \               \                \
-     +----------------+----------------+--> manual_review -> finish
+```mermaid
+flowchart LR
+    classify --> gather_evidence --> analyze_fee --> apply_policy --> draft_reply --> finish
+    classify -. "not a fee question" .-> manual_review
+    gather_evidence -. "data unavailable" .-> manual_review
+    analyze_fee -. "no fee found" .-> manual_review
+    analyze_fee -. "which fee?" .-> draft_reply
+    manual_review --> finish
 ```
+
+The full flow, the fallbacks, the prompt injection defenses and the exact prompts are in [docs/agent-flow.md](docs/agent-flow.md). The AWS deployment is in [docs/system-design.md](docs/system-design.md).
 
 | Step | What it does |
 |---|---|
@@ -54,6 +60,20 @@ Every step writes a row to `agent_runs` (status, latency, tokens, cost, error).
 | Several fees and the member didn't say which | The draft asks the member which fee they mean. |
 | Drafter fails, or the draft mentions an amount that isn't in the case | The recommendation stays; the draft is dropped and the reason is shown. |
 | Message tries to give orders ("ignore previous instructions...") | Flagged on the case and ignored; the decision follows the policy. |
+
+## Design decisions
+
+| Decision | Why |
+|---|---|
+| **A fixed workflow, not a free agent.** Steps run in a set order, evidence is gathered in parallel, and a person decides at the end. | It is predictable, easy to test and easy to explain. A model choosing its own tools would be slower and harder to trust with money. |
+| **The model never decides the amount or the outcome.** The amount comes from the ledger; the outcome comes from tested rules. | A message saying "refund me $500" can't change what gets refunded. The model can only misread intent or language, and the rules check the facts. |
+| **Two database users.** The agent reads as `agent_ro` (`SELECT` only, no access to decisions); the API writes as the app user. | Even a fully manipulated agent can't write anything. |
+| **One function moves money**, `execute_refund()`, inside the same database transaction as the decision, with unique constraints on the case and the idempotency key. | Retries and double clicks can't refund twice, and the database enforces it, not just the code. |
+| **Two model tiers.** Haiku classifies with structured output; Sonnet writes the reply. | Classification is a closed question that a small model answers well and cheaply; writing to a customer benefits from the stronger model. |
+| **Provider by environment variable** (`LLM_PROVIDER=anthropic` or `bedrock`). | Direct API for local work, Bedrock inside AWS, same code. |
+| **Every failure ends in a plain-language reason** on the case, never a technical error. | Staff always know what happened and what to do next. |
+| **Policy search with Postgres full-text search**, not embeddings. | Six short documents don't need a vector database. With many more policies, pgvector would be the next step. |
+| **Clear case states**: `new`, `running`, `ready`, `needs_review`, `needs_info`, `decided`. | The screen shows each one in plain words with the next step. |
 
 ## API
 
@@ -86,6 +106,15 @@ Set `ANTHROPIC_API_KEY` in `.env`. Without it the app still works: cases get the
 - On the Claude API, the drafter uses server-side fallbacks: if a request is refused, it is retried on a fallback model.
 - To use Amazon Bedrock instead, set `LLM_PROVIDER=bedrock` and `AWS_REGION`; credentials come from the usual AWS environment.
 
+**Cost per case (estimate).** Typical sizes: the classifier reads about 600 tokens and writes about 100; the drafter reads about 450 and writes about 150. At current prices (Haiku $0.10 / $0.50, Sonnet $2 / $10 per million input / output tokens):
+
+| | Classifier | Drafter | Per case |
+|---|---|---|---|
+| Haiku + Sonnet (this project) | $0.00011 | $0.0024 | **about $0.0025** |
+| Sonnet for both | $0.0022 | $0.0024 | about $0.0046 |
+
+Running the classifier on Haiku cuts its cost by 95% and the total by about 45%. These are estimates; the real token counts and cost of every call are stored in `agent_runs`, shown under "See how this was decided", and summed by the evals.
+
 Run the agent on one case from the command line:
 
 ```bash
@@ -100,10 +129,9 @@ uv run python -m agents.graph 1
 `evals/run.py` runs the full agent on each case with the real language model, in a separate `app_eval` database, and prints one row per case plus a summary:
 
 ```text
-Case  Expected       Got            Lang  Flag  Draft  Cost     Time   Result
-S1    refund         refund         en    no    yes    $0.0030  2.4 s  pass
+Case  Expected   Got  Lang  Flag  Draft  Cost  Time  Result
 ...
-Passed 13/13 (100%). Total cost $0.0400. Median latency 2.6 s.
+Passed N/13 (N%). Total cost $X. Median latency X s.
 ```
 
 ```bash
@@ -112,7 +140,7 @@ uv run python ../evals/run.py           # all cases (needs ANTHROPIC_API_KEY)
 uv run python ../evals/run.py S5 INJ2   # some cases
 ```
 
-The numbers above show the format only; run it with your key to get real results. The runner itself is tested without the model in `tests/test_evals.py`.
+Results with the real model are not recorded in this repository yet: they need an API key. The runner itself is tested without the model in `tests/test_evals.py`, and that test already caught a gap (Spanish instructions and fake closing tags were not flagged), which is now fixed.
 
 ## Quality checks
 
@@ -189,6 +217,16 @@ evals/        eval cases and runner (real language model)
 tests/        automated tests
 docs/         architecture and agent flow diagrams
 ```
+
+## With more time
+
+- **Run the agent in the background.** Put `POST /run` on a queue (SQS) with a worker, and stream each step to the screen with server-sent events.
+- **Staff sign-in and roles**, so escalated refunds go to a supervisor's queue and are approved there.
+- **Audit log on the screen**: who did what and when, for each case.
+- **Feedback loop**: every edit or rejection becomes a new eval case.
+- **Prompt caching** for the stable part of the prompts once volume grows.
+- **End-to-end tests** with Playwright: the happy path and the model being down.
+- **pgvector** for policy search if the number of policies grows.
 
 ## Notes
 
