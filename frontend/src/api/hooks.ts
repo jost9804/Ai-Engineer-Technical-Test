@@ -8,17 +8,28 @@ import type {
   DecisionInput,
   DecisionResult,
   Recommendation,
+  Stats,
 } from './types'
 
 export const caseKeys = {
   all: ['cases'] as const,
   detail: (id: number) => ['cases', id] as const,
+  // Under 'cases' so it refreshes whenever a case changes.
+  stats: ['cases', 'stats'] as const,
 }
 
 export function useCases() {
   return useQuery({
     queryKey: caseKeys.all,
     queryFn: () => request<CaseSummary[]>('/cases'),
+    refetchInterval: 15_000,
+  })
+}
+
+export function useStats() {
+  return useQuery({
+    queryKey: caseKeys.stats,
+    queryFn: () => request<Stats>('/stats'),
     refetchInterval: 15_000,
   })
 }

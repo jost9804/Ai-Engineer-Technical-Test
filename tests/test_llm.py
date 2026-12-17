@@ -31,14 +31,36 @@ class FakeMessages:
     def __init__(self, result: Any = None, error: Exception | None = None) -> None:
         self.result = result
         self.error = error
+        self.requests: list[dict[str, Any]] = []
 
     async def parse(self, **kwargs: Any) -> Any:
+        self.requests.append(kwargs)
         if self.error:
             raise self.error
         return self.result
 
     async def create(self, **kwargs: Any) -> Any:
         return await self.parse(**kwargs)
+
+
+def test_cache_reads_and_writes_are_priced() -> None:
+    usage = llm.Usage(
+        model="claude-haiku-5-5", input_tokens=100, cache_read_tokens=1000, cache_write_tokens=1000
+    )
+
+    # 100 x $0.10 + 1,000 x $0.01 (read) + 1,000 x $0.125 (write), per million tokens
+    assert usage.cost_usd == Decimal("0.000145")
+
+
+async def test_system_prompt_is_marked_for_caching(configured: pytest.MonkeyPatch) -> None:
+    client = fake_client(response(parsed=CLASSIFICATION))
+    configured.setattr(llm, "get_client", lambda: client)
+
+    await llm.parse(model="claude-haiku-5-5", system="Rules", user="", output_type=Classification)
+
+    assert client.messages.requests[0]["system"] == [
+        {"type": "text", "text": "Rules", "cache_control": {"type": "ephemeral"}}
+    ]
 
 
 def fake_client(result: Any = None, error: Exception | None = None) -> Any:

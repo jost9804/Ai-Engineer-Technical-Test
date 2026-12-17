@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { useCases } from '../api/hooks'
+import { useCases, useStats } from '../api/hooks'
 import type { CaseSummary } from '../api/types'
 import { timeAgo, usd } from '../lib/format'
 import { ErrorNotice } from './ErrorNotice'
@@ -69,7 +69,22 @@ export function CaseQueue({
           </li>
         ))}
       </ul>
+
+      <CostFooter />
     </div>
+  )
+}
+
+/** What the assistant has cost so far, so the saving from cheaper models is visible. */
+function CostFooter() {
+  const { data } = useStats()
+  if (!data || data.analyses === 0) return null
+  const cost = (value: string) => `$${Number(value).toFixed(4)}`
+  return (
+    <p className="mx-4 mt-6 mb-4 border-t border-navy/10 pt-3 text-[13px] text-muted">
+      {data.analyses} {data.analyses === 1 ? 'analysis' : 'analyses'} so far,{' '}
+      {cost(data.total_cost_usd)} in model costs ({cost(data.average_cost_usd)} each on average).
+    </p>
   )
 }
 

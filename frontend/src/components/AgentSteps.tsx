@@ -48,6 +48,9 @@ export function AgentSteps({ rec, steps }: { rec: Recommendation; steps: StepVie
               <p className="text-right text-muted tabular-nums">
                 {step.latency_ms ?? 0} ms
                 {step.cost_usd && <span className="block">{cost(step.cost_usd)}</span>}
+                {!!step.cache_read_tokens && (
+                  <span className="block">{step.cache_read_tokens} tokens from cache</span>
+                )}
               </p>
             </li>
           ))}

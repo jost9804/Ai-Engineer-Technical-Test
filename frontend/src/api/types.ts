@@ -111,8 +111,16 @@ export interface StepView {
   latency_ms: number | null
   input_tokens: number | null
   output_tokens: number | null
+  cache_read_tokens: number | null
   cost_usd: string | null
   error: string | null
+}
+
+export interface Stats {
+  analyses: number
+  total_cost_usd: string
+  average_cost_usd: string
+  cache_read_tokens: number
 }
 
 export interface HistoryEntry {

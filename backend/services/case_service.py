@@ -55,6 +55,7 @@ class StepView(BaseModel):
     latency_ms: int | None
     input_tokens: int | None
     output_tokens: int | None
+    cache_read_tokens: int | None
     cost_usd: Decimal | None
     error: str | None
 
@@ -201,6 +202,7 @@ def get_case(case_id: int) -> CaseDetail:
                     latency_ms=s.latency_ms,
                     input_tokens=s.input_tokens,
                     output_tokens=s.output_tokens,
+                    cache_read_tokens=s.cache_read_tokens,
                     cost_usd=s.cost_usd,
                     error=s.error,
                 )

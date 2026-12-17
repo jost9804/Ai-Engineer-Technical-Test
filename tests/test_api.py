@@ -5,6 +5,7 @@ import os
 import re
 from collections.abc import Iterator
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -98,6 +99,18 @@ def test_list_cases(client: TestClient) -> None:
     cases = response.json()
     assert len(cases) == 10
     assert {"id", "member_id", "status", "outcome", "last_message"} <= cases[0].keys()
+
+
+def test_stats_add_up_the_cost_of_each_analysis(client: TestClient, fresh_data: None) -> None:
+    client.post(f"/cases/{case_id('10001')}/run")
+    client.post(f"/cases/{case_id('10003')}/run")
+
+    stats = client.get("/stats").json()
+
+    # The fake model reports 500 input and 100 output tokens on Haiku for each call.
+    assert stats["analyses"] == 2
+    assert Decimal(stats["total_cost_usd"]) == Decimal("0.0004")
+    assert Decimal(stats["average_cost_usd"]) == Decimal("0.0002")
 
 
 def test_missing_case_gives_a_friendly_404(client: TestClient) -> None:

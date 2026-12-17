@@ -11,15 +11,30 @@ from functools import lru_cache
 from typing import Any
 
 import anthropic
+from anthropic.types import TextBlockParam
 from pydantic import BaseModel, ValidationError
 
 from core.config import get_settings
 
-# USD per million tokens: (input, output).
-PRICES: dict[str, tuple[Decimal, Decimal]] = {
-    "claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
-    "claude-sonnet-5-5": (Decimal("2.00"), Decimal("10.00")),
-    "claude-sonnet-5": (Decimal("2.00"), Decimal("10.00")),
+
+@dataclass(frozen=True)
+class Price:
+    """USD per million tokens."""
+
+    input: Decimal
+    output: Decimal
+    cache_read: Decimal
+
+    @property
+    def cache_write(self) -> Decimal:
+        # Writing a prompt to the 5-minute cache costs 1.25 times the input price.
+        return self.input * Decimal("1.25")
+
+
+PRICES: dict[str, Price] = {
+    "claude-haiku-5-5": Price(Decimal("0.10"), Decimal("0.50"), cache_read=Decimal("0.01")),
+    "claude-sonnet-5-5": Price(Decimal("2.00"), Decimal("10.00"), cache_read=Decimal("0.10")),
+    "claude-sonnet-5": Price(Decimal("2.00"), Decimal("10.00"), cache_read=Decimal("0.20")),
 }
 DEFAULT_PRICE = PRICES["claude-sonnet-5-5"]
 REFUSAL_FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -33,12 +48,18 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     latency_ms: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
     @property
     def cost_usd(self) -> Decimal:
-        name = self.model.removeprefix("anthropic.")
-        price_in, price_out = PRICES.get(name, DEFAULT_PRICE)
-        cost = (self.input_tokens * price_in + self.output_tokens * price_out) / 1_000_000
+        price = PRICES.get(self.model.removeprefix("anthropic."), DEFAULT_PRICE)
+        cost = (
+            self.input_tokens * price.input
+            + self.output_tokens * price.output
+            + self.cache_read_tokens * price.cache_read
+            + self.cache_write_tokens * price.cache_write
+        ) / 1_000_000
         return cost.quantize(Decimal("0.000001"))
 
 
@@ -86,12 +107,24 @@ def _friendly_error(exc: anthropic.APIError) -> str:
 
 
 def _usage(model: str, response: Any, started: float) -> Usage:
+    usage = response.usage
     return Usage(
         model=getattr(response, "model", None) or model,
-        input_tokens=response.usage.input_tokens,
-        output_tokens=response.usage.output_tokens,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
         latency_ms=round((time.perf_counter() - started) * 1000),
+        cache_read_tokens=getattr(usage, "cache_read_input_tokens", None) or 0,
+        cache_write_tokens=getattr(usage, "cache_creation_input_tokens", None) or 0,
     )
+
+
+def _cached_system(text: str) -> list[TextBlockParam]:
+    """The system prompt never changes between cases, so it is marked for prompt caching.
+
+    The API only caches prompts of at least 512 tokens on these models; shorter ones are
+    sent normally, at no extra cost.
+    """
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
 def _not_configured() -> LLMUnavailable:
@@ -109,7 +142,7 @@ async def parse[T: BaseModel](
         response = await get_client().messages.parse(
             model=model_id(model),
             max_tokens=max_tokens,
-            system=system,
+            system=_cached_system(system),
             messages=[{"role": "user", "content": user}],
             output_format=output_type,
             output_config={"effort": "low"},
@@ -138,7 +171,7 @@ async def complete(
     request: dict[str, Any] = {
         "model": model_id(model),
         "max_tokens": max_tokens,
-        "system": system,
+        "system": _cached_system(system),
         "messages": [{"role": "user", "content": user}],
         "output_config": {"effort": "low"},
     }

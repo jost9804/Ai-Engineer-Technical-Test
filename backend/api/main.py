@@ -14,6 +14,7 @@ from api.limits import limiter
 from core.config import get_settings
 from core.logging import configure_logging
 from db import session
+from services.stats_service import Stats, get_stats
 
 configure_logging()
 log = structlog.get_logger()
@@ -64,3 +65,9 @@ def health() -> JSONResponse:
 
 limiter.exempt(health)  # type: ignore[no-untyped-call]  # slowapi has no type hints
 app.include_router(cases_router)
+
+
+@app.get("/stats", tags=["stats"])
+def stats() -> Stats:
+    """How many analyses ran and what the language model cost."""
+    return get_stats()
