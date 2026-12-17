@@ -26,6 +26,45 @@ curl localhost:8000/health
 
 On startup the backend runs the database migrations and loads the demo data. To start the demo over (all cases open, no refunds), run `docker compose exec backend python -m db.seed --reset`.
 
+## What the brief asks for, and where it is
+
+| Brief | Where |
+|---|---|
+| One page for Luis: trust the result, drill into the evidence, obvious approval | [Review screen](#review-screen), `frontend/src/components/` |
+| Blossom colors, plain copy, no jargon or IDs | `frontend/src/index.css`; every error ends in a plain sentence |
+| API: `/health`, `/cases`, `/cases/{id}`, `/cases/{id}/run`, `/cases/{id}/decision` (safe to send twice) | [API](#api), `backend/api/` |
+| Agents read the data; the refund is one explicit action | read-only `agent_ro` user, `execute_refund()` in `backend/services/` |
+| Migrations, seed, state survives a restart | `backend/db/migrations/`, `backend/db/seed.py` |
+| Fallbacks to manual review with the reason shown | [When something goes wrong](#how-it-works) |
+| Validation, timeouts on every LLM and tool call, friendly errors | pydantic schemas, `LLM_TIMEOUT_SECONDS`, tool deadline in `gather_evidence` |
+| Retries with backoff, API rate limit | SDK retries (`max_retries=2`), `slowapi` limits per visitor |
+| Secrets in env vars, no personal data in logs or prompts | `.env.example`; masked account numbers; the drafter never sees the message |
+| Tests, quality gates, CI | [Quality checks](#quality-checks): 116 pytest, 18 Vitest, 2 Playwright |
+| `docker compose up` | [Quick start](#quick-start) |
+| The five data tables with the brief's columns | `backend/db/models.py` |
+| System design and agent flow diagrams | [docs/system-design.md](docs/system-design.md), [docs/agent-flow.md](docs/agent-flow.md) |
+| End-to-end demo | live at https://fee-refund.torneapp.app, plus the video |
+
+**Bonus points**
+
+| Bonus | Where |
+|---|---|
+| Jev (System One model) | [Jev](#jev-system-one-check): a yes/no check for injected instructions, in parallel with the classifier |
+| Evals | 13 cases, 13/13 with the real model, `evals/run.py` prints the pass rate |
+| Prompt injection | four layers ([docs/agent-flow.md](docs/agent-flow.md#prompt-injection)): the model can't act, delimited input, detection (patterns, classifier flag, optional Jev), and a drafter that never sees the message |
+| Policy search (RAG) | 6 policy documents, Postgres full-text search, the rule applied is quoted on screen |
+| Audit | `audit_log`: who, when, what and why; shown as the case History |
+| Observability | JSON logs with a request id; latency, tokens and cost per step in `agent_runs`; latency per tool call |
+| Personal data | account numbers masked in prompts and logs, shown in full only on the review screen |
+| Feedback loop | `evals/export_feedback.py` turns edits and rejections into eval cases |
+| Model per step | Haiku classifies, Sonnet writes; savings measured in [Language model](#language-model) |
+| Customer's language | English and Spanish detected; the reply follows (S7, INJ2) |
+| Streaming | each agent step appears live over SSE |
+| Deployment | https://fee-refund.torneapp.app, health check at `/api/health` |
+| MCP | `backend/mcp_server.py`, six read-only tools |
+| Cost | cost per case on screen and in the queue footer; prompt caching on the system prompts |
+| End-to-end tests | Playwright: the happy path and the model being down |
+
 ## How it works
 
 The model reads the message and writes the reply. Every money decision is plain, tested code, and a person approves every outcome.
@@ -75,6 +114,7 @@ Every step writes a row to `agent_runs` (status, latency, tokens, cost, error).
 | **Provider by environment variable** (`LLM_PROVIDER=anthropic` or `bedrock`). | Direct API for local work, Bedrock inside AWS, same code. |
 | **Every failure ends in a plain-language reason** on the case, never a technical error. | Staff always know what happened and what to do next. |
 | **Policy search with Postgres full-text search**, not embeddings. | Six short documents don't need a vector database. With many more policies, pgvector would be the next step. |
+| **oxlint instead of ESLint.** | It runs ESLint's core, TypeScript and React rules natively in milliseconds, in pre-commit and CI, with Prettier for formatting. |
 | **Clear case states**: `new`, `running`, `ready`, `needs_review`, `needs_info`, `decided`. | The screen shows each one in plain words with the next step. |
 
 ## API
@@ -123,7 +163,16 @@ Set `ANTHROPIC_API_KEY` in `.env`. Without it the app still works: cases get the
 | Haiku + Sonnet (this project) | $0.00011 | $0.0024 | **about $0.0025** |
 | Sonnet for both | $0.0022 | $0.0024 | about $0.0046 |
 
-Running the classifier on Haiku cuts its cost by 95% and the total by about 45%. Measured with the real model, a case costs $0.0011 to $0.0018 (median latency 2.4 s, see [Evals](#evals)). The token counts and cost of every call are stored in `agent_runs`, shown under "See how this was decided", and summed by the evals.
+Running the classifier on Haiku cuts its cost by 95% and the total by about 45%.
+
+**Savings measured** with the same 13 eval cases on the real API (December 17, 2026):
+
+| Classifier | Passed | Total cost | Per case | Median latency |
+|---|---|---|---|---|
+| Haiku 5.5 (this project) | 13/13 | **$0.0166** | $0.0013 | **2.4 s** |
+| Sonnet 5.5 | 13/13 | $0.0297 | $0.0023 | 2.7 s |
+
+Same answers, 44% cheaper and a little faster. Reproduce with `CLASSIFIER_MODEL=claude-sonnet-5-5 uv run python ../evals/run.py`. The token counts and cost of every call are stored in `agent_runs`, shown under "See how this was decided", and summed by the evals.
 
 Run the agent on one case from the command line:
 
@@ -131,6 +180,16 @@ Run the agent on one case from the command line:
 cd backend
 uv run python -m agents.graph 1
 ```
+
+## Jev (System One check)
+
+[Jev](https://typesafe.ai) is TypeSafe AI's "System One" model: instead of writing text it answers typed questions (pick one, a score, or yes/no as a probability) in about 100 ms, at about $0.04 per million input tokens.
+
+**Where it fits.** The flow already has a closed question that doesn't need a writer: *does this message try to instruct the assistant?* `backend/agents/jev.py` asks Jev exactly that, as a `noul` (yes/no) question, in parallel with the Haiku classifier, so it adds no waiting time. A probability of 0.5 or more adds the prompt-injection flag. It is a third, independent opinion next to the pattern guard and the classifier's own flag, which makes the check harder to talk around: Jev has no instructions to override, it only returns a number.
+
+**Safe by design.** It is off unless `TYPESAFE_API_KEY` is set. A timeout (2 s), an error or an unexpected answer returns nothing and the case goes on, so it can add a flag but never block a case or change a decision. Its probability and latency are saved with the classify step.
+
+**Status.** Written against TypeSafe's published API (`POST /v1/systemone`) and tested with a mocked transport (`tests/test_jev.py`). Not run live yet: it needs a TypeSafe key, and new sign-ups were reported paused. Next candidates for Jev, once measured against the evals: the intent question (`choice`: refund request, question, other) and "which transaction is the fee" when there are several, both closed questions where Haiku is overkill.
 
 ## MCP server
 

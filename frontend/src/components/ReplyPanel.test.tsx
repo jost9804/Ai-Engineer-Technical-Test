@@ -72,10 +72,10 @@ describe('ReplyPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit reply' }))
     const textbox = screen.getByRole('textbox', { name: 'Reply to the member' })
     await userEvent.clear(textbox)
-    await userEvent.type(textbox, 'Hi Maria, all done.')
+    await userEvent.type(textbox, 'Hi Ana, all done.')
     await userEvent.click(screen.getByRole('button', { name: 'Refund $35.00 and send' }))
 
-    expect(sentRequest().body).toMatchObject({ action: 'edit', reply: 'Hi Maria, all done.' })
+    expect(sentRequest().body).toMatchObject({ action: 'edit', reply: 'Hi Ana, all done.' })
   })
 
   it('asks for a reply when there is no draft', () => {

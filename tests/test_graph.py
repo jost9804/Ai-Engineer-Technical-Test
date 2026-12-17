@@ -34,7 +34,7 @@ def classification(member_id: str) -> Classification:
         intent="other" if member_id == "10006" else "fee_refund",
         language="es" if member_id == "10007" else "en",
         fee_date=None,
-        first_name="Maria",
+        first_name="Ana",
         suspicious_instructions=member_id == "10008",
         confidence=0.95,
     )
@@ -51,7 +51,7 @@ async def fake_draft(brief: ReplyBrief, tone_policy: str) -> tuple[str, Usage]:
 
 
 async def unavailable(*args: Any) -> Any:
-    raise LLMUnavailable("The language model took too long to answer.")
+    raise LLMUnavailable("The AI assistant took too long to answer.")
 
 
 def case_id(member_id: str) -> int:
@@ -144,7 +144,7 @@ async def test_model_down_still_runs_the_rules(monkeypatch: pytest.MonkeyPatch) 
 
     assert result["outcome"] == "refund"
     assert result["draft"] is None
-    assert "language model isn't available" in result["draft_note"]
+    assert "AI assistant isn't available" in result["draft_note"]
     assert "took too long" in result["review_reasons"][0]
     assert case("10001").status == "needs_review"
 

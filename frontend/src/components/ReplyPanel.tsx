@@ -1,9 +1,12 @@
 import { useId, useRef, useState } from 'react'
 
+import { staffName } from '../api/client'
 import { useDecideCase } from '../api/hooks'
 import type { DecisionAction, DecisionResult, Recommendation } from '../api/types'
 import { usd } from '../lib/format'
 import { ErrorNotice } from './ErrorNotice'
+
+export const DECIDE_SECTION_ID = 'decide'
 
 function primaryLabel(rec: Recommendation): string {
   if (rec.outcome === 'refund' && rec.amount) return `Refund ${usd(rec.amount)} and send`
@@ -40,7 +43,7 @@ export function ReplyPanel({ caseId, rec }: { caseId: number; rec: Recommendatio
   if (decide.data) return <DecisionView decision={decide.data} />
 
   return (
-    <section aria-labelledby={replyId} className="mt-10">
+    <section id={DECIDE_SECTION_ID} aria-labelledby={replyId} className="mt-10 scroll-mt-6">
       <h3 id={replyId} className="text-lg font-semibold text-navy">
         Reply to the member
       </h3>
@@ -123,12 +126,11 @@ export function DecisionView({ decision }: { decision: DecisionResult }) {
       <div role="status" className="border-l-[3px] border-ok bg-ok/8 px-4 py-3">
         <p className="font-semibold text-ink">{decision.message}</p>
         <p className="mt-0.5 text-[13px] text-muted">
-          Decided by {decision.staff_id},{' '}
+          Decided by {staffName(decision.staff_id)},{' '}
           {new Date(decision.decided_at).toLocaleString('en-US', {
             dateStyle: 'medium',
             timeStyle: 'short',
           })}
-          {decision.refund && <>. Ledger reference {decision.refund.posting_ref}</>}
         </p>
         {decision.note && <p className="mt-1 text-sm text-ink/80">Note: {decision.note}</p>}
       </div>

@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     llm_daily_budget_usd: Decimal | None = None
     min_confidence: float = 0.7
 
+    # Optional: Jev (TypeSafe AI) as an extra prompt-injection check. Off when the key is empty.
+    typesafe_api_key: str = ""
+    jev_model: str = "jev-latest"
+    jev_timeout_seconds: float = 2.0
+
     staff_refund_limit: float = 50.0
     max_refunds_per_year: int = 2
 

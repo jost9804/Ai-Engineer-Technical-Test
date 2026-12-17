@@ -96,16 +96,18 @@ def get_client() -> Client:
 
 def _friendly_error(exc: anthropic.APIError) -> str:
     if isinstance(exc, anthropic.APITimeoutError):
-        return "The language model took too long to answer."
+        return "The AI assistant took too long to answer."
     if isinstance(exc, anthropic.APIConnectionError):
-        return "Couldn't reach the language model service."
-    if isinstance(exc, anthropic.RateLimitError):
-        return "The language model service is busy right now."
+        return "Couldn't reach the AI assistant."
+    if isinstance(exc, anthropic.RateLimitError) or (
+        isinstance(exc, anthropic.APIStatusError) and exc.status_code == 529
+    ):
+        return "The AI assistant is busy right now."
     if isinstance(exc, anthropic.AuthenticationError):
-        return "The language model service rejected our credentials."
+        return "The AI assistant isn't set up correctly."
     if isinstance(exc, anthropic.APIStatusError):
-        return f"The language model service returned an error ({exc.status_code})."
-    return "The language model service failed."
+        return "The AI assistant returned an error."
+    return "The AI assistant failed."
 
 
 def _usage(model: str, response: Any, started: float) -> Usage:
@@ -130,7 +132,7 @@ def _cached_system(text: str) -> list[TextBlockParam]:
 
 
 def _not_configured() -> LLMUnavailable:
-    return LLMUnavailable("No language model is configured (ANTHROPIC_API_KEY is empty).")
+    return LLMUnavailable("The AI assistant isn't set up.")
 
 
 async def _check_available() -> None:

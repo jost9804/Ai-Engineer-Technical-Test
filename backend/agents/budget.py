@@ -10,7 +10,7 @@ from core.config import get_settings
 from db.models import AgentRun
 from db.session import get_engine
 
-BUDGET_REACHED = "Today's budget for the language model is used up, so the rules ran without it."
+BUDGET_REACHED = "Today's budget for the AI assistant is used up, so only the account checks ran."
 
 
 def spent_today() -> Decimal:

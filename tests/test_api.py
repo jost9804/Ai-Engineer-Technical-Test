@@ -38,7 +38,7 @@ async def fake_classify(
         intent="other" if conversation.member_id == "10006" else "fee_refund",
         language="en",
         fee_date=None,
-        first_name="Maria",
+        first_name="Ana",
         suspicious_instructions=False,
         confidence=0.95,
     ), USAGE
@@ -213,7 +213,7 @@ def test_refund_updates_the_ledger(client: TestClient, fresh_data: None) -> None
     cid = case_id("10001")
     client.post(f"/cases/{cid}/run")
 
-    result = decide(client, cid, "key-ledger-0001", action="edit", reply="Hi Maria, done.")
+    result = decide(client, cid, "key-ledger-0001", action="edit", reply="Hi Ana, done.")
 
     with Session(get_engine()) as session:
         tx = session.get_one(Transaction, result["refund"]["transaction_id"])  # type: ignore[index]
@@ -227,7 +227,7 @@ def test_refund_updates_the_ledger(client: TestClient, fresh_data: None) -> None
     assert detail["messages"][-1] == {
         **detail["messages"][-1],
         "author": "staff",
-        "body": "Hi Maria, done.",
+        "body": "Hi Ana, done.",
     }
 
 
@@ -256,7 +256,7 @@ def test_history_tells_the_story_of_the_case(client: TestClient, fresh_data: Non
     ]
     assert history[0]["summary"] == "The assistant recommended: refund $35.00."
     assert history[1]["summary"].startswith("Refund of $35.00 posted, reference ")
-    assert history[2]["summary"] == "Staff S001 approved the recommendation."
+    assert history[2]["summary"] == "Luis approved the recommendation."
 
 
 def test_reject_note_is_in_the_history(client: TestClient, fresh_data: None) -> None:
@@ -266,9 +266,7 @@ def test_reject_note_is_in_the_history(client: TestClient, fresh_data: None) -> 
 
     history = client.get(f"/cases/{cid}").json()["history"]
 
-    assert (
-        history[-1]["summary"] == 'Staff S001 rejected the recommendation. Note: "Member called."'
-    )
+    assert history[-1]["summary"] == 'Luis rejected the recommendation. Note: "Member called."'
 
 
 def test_amount_cannot_be_sent_by_the_client(client: TestClient, fresh_data: None) -> None:

@@ -202,7 +202,7 @@ def seed_members(session: Session) -> None:
             (
                 "10001",
                 f"Hi, I was charged a $35 overdraft fee on {FEE_DAY_TEXT}, but my paycheck "
-                "was deposited the same day. Could you please refund it? Thanks, Maria Lopez",
+                "was deposited the same day. Could you please refund it? Thanks, Ana Lopez",
             )
         ],
     )

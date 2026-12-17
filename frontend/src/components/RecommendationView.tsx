@@ -9,7 +9,10 @@ export function RecommendationView({ rec }: { rec: Recommendation }) {
     <>
       <section aria-labelledby="recommendation">
         <p className="text-sm text-muted">Suggested decision</p>
-        <h2 id="recommendation" className="mt-1 text-3xl font-semibold tracking-tight text-navy">
+        <h2
+          id="recommendation"
+          className="mt-1 font-display text-4xl font-medium tracking-tight text-navy"
+        >
           {outcomeTitle(rec.outcome, rec.amount)}
         </h2>
         <p className="mt-2 max-w-[68ch] leading-relaxed text-ink/85">{reasonText(rec)}</p>

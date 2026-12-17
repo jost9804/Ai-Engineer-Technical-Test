@@ -3,6 +3,13 @@ export const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 // There is no login in this exercise; every request says which staff member is acting.
 export const STAFF_ID = 'S001'
 
+// Demo staff directory. In production this comes from the staff sign-in.
+const STAFF_NAMES: Record<string, string> = { S001: 'Luis' }
+
+export function staffName(id: string): string {
+  return STAFF_NAMES[id] ?? 'A staff member'
+}
+
 /** An error the backend explained. `message` is written for staff and safe to show. */
 export class ApiError extends Error {
   readonly status: number

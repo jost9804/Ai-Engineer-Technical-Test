@@ -21,7 +21,7 @@ CLASSIFICATION = Classification(
     intent="fee_refund",
     language="en",
     fee_date=None,
-    first_name="Maria",
+    first_name="Ana",
     suspicious_instructions=False,
     confidence=0.95,
 )
@@ -88,7 +88,7 @@ async def ask() -> tuple[Classification, llm.Usage]:
 
 
 async def test_no_api_key_means_unavailable() -> None:
-    with pytest.raises(llm.LLMUnavailable, match="No language model is configured"):
+    with pytest.raises(llm.LLMUnavailable, match="The AI assistant isn.t set up"):
         await ask()
 
 
@@ -115,7 +115,7 @@ async def test_parsed_answer_and_cost(configured: pytest.MonkeyPatch) -> None:
 
     result, usage = await ask()
 
-    assert result.first_name == "Maria"
+    assert result.first_name == "Ana"
     assert usage.cost_usd == Decimal("0.000350")
 
 
@@ -145,9 +145,9 @@ FACTS = "A $60.00 payment posted before a $1,400.00 deposit. We refunded the $35
 @pytest.mark.parametrize(
     ("draft", "problem"),
     [
-        ("Hi Maria, we refunded the $35.00 fee.", None),
-        ("Hola Maria, te devolvimos el cargo de 35,00 $.", None),
-        ("Hi Maria, we refunded $500.00.", "amounts that aren't in the case: 500.00"),
+        ("Hi Ana, we refunded the $35.00 fee.", None),
+        ("Hola Ana, te devolvimos el cargo de 35,00 $.", None),
+        ("Hi Ana, we refunded $500.00.", "amounts that aren't in the case: 500.00"),
         ("Hi, the fee was on account 7000100001.", "full account number"),
         ("  ", "empty"),
     ],
@@ -209,7 +209,7 @@ def fee_day() -> FeeDay:
 def test_refund_brief_has_amount_date_and_masked_account() -> None:
     rec = Recommendation(outcome=Outcome.REFUND, amount=Decimal("35.00"), reason="Refund")
 
-    brief = build_brief(rec, fee_day(), [fee_day()], "Maria", "es")
+    brief = build_brief(rec, fee_day(), [fee_day()], "Ana", "es")
 
     assert brief is not None
     assert "$35.00 fee from December 14" in brief.what_we_do
@@ -239,6 +239,6 @@ async def test_daily_budget_stops_model_calls(configured: pytest.MonkeyPatch) ->
     configured.setattr(llm, "get_client", lambda: client)
     configured.setattr(llm, "budget_reached", lambda: True)
 
-    with pytest.raises(llm.LLMUnavailable, match="budget for the language model is used up"):
+    with pytest.raises(llm.LLMUnavailable, match="budget for the AI assistant is used up"):
         await ask()
     assert client.messages.requests == []

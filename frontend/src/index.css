@@ -13,6 +13,7 @@
 
   --font-sans:
     'Public Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Newsreader Variable', ui-serif, Georgia, serif;
   --ease-out-soft: cubic-bezier(0.2, 0, 0, 1);
 }
 

@@ -54,7 +54,7 @@ export const refundRecommendation: Recommendation = {
   classification: null,
   flags: [],
   review_reasons: [],
-  draft: 'Hi Maria, we refunded the $35.00 fee.\n\nMember Services',
+  draft: 'Hi Ana, we refunded the $35.00 fee.\n\nMember Services',
   draft_note: null,
   cost_usd: '0.0031',
   latency_ms: 1200,

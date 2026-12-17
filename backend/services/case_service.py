@@ -93,6 +93,14 @@ OUTCOME_PHRASES = {
 }
 
 
+# Demo staff directory. In production this comes from the staff sign-in.
+STAFF_NAMES = {"S001": "Luis"}
+
+
+def staff_name(staff_id: str) -> str:
+    return STAFF_NAMES.get(staff_id, "A staff member")
+
+
 def describe(entry: AuditLog) -> str:
     """One plain sentence for each audit log entry."""
     d = entry.details or {}
@@ -108,11 +116,11 @@ def describe(entry: AuditLog) -> str:
         case "refund.executed":
             return f"Refund of {usd(Decimal(d['amount']))} posted, reference {d['posting_ref']}."
         case "decision.approve":
-            return f"Staff {entry.actor} approved the recommendation.{note}"
+            return f"{staff_name(entry.actor)} approved the recommendation.{note}"
         case "decision.edit":
-            return f"Staff {entry.actor} edited the reply and approved it.{note}"
+            return f"{staff_name(entry.actor)} edited the reply and approved it.{note}"
         case "decision.reject":
-            return f"Staff {entry.actor} rejected the recommendation.{note}"
+            return f"{staff_name(entry.actor)} rejected the recommendation.{note}"
     return entry.action
 
 

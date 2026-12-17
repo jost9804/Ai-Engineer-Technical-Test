@@ -16,7 +16,7 @@ import json
 import operator
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal, TypedDict
@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from agents.classifier import Classification, classify
 from agents.drafter import build_brief, draft_reply
 from agents.guards import check_draft, looks_like_injection
+from agents.jev import check_instructions
 from agents.llm import LLMUnavailable, Usage
 from agents.rules import (
     FeeDay,
@@ -130,7 +131,7 @@ def _llm_deadline() -> float:
 def _failure(exc: Exception) -> tuple[str, Usage | None]:
     if isinstance(exc, LLMUnavailable):
         return exc.reason, exc.usage
-    return "The language model took too long to answer.", None
+    return "The AI assistant took too long to answer.", None
 
 
 async def classify_step(state: State) -> State:
@@ -140,11 +141,14 @@ async def classify_step(state: State) -> State:
         [INJECTION_FLAG] if looks_like_injection("\n".join(conversation.member_messages)) else []
     )
 
+    # The optional Jev check runs next to the classifier, so it adds no waiting time.
+    jev = asyncio.create_task(check_instructions("\n".join(conversation.member_messages)))
     try:
         result, usage = await asyncio.wait_for(
             classify(conversation, state["today"]), timeout=_llm_deadline()
         )
     except (LLMUnavailable, TimeoutError) as exc:
+        jev.cancel()
         reason, usage_or_none = _failure(exc)
         _record(state, "classify", started, "fallback", usage=usage_or_none, error=reason)
         return {
@@ -153,7 +157,8 @@ async def classify_step(state: State) -> State:
             "review_reasons": [f"Couldn't read the message automatically. {reason}"],
         }
 
-    if result.suspicious_instructions and not flags:
+    jev_check = await jev
+    if (result.suspicious_instructions or (jev_check and jev_check.flagged)) and not flags:
         flags.append(INJECTION_FLAG)
     update: State = {"classification": result, "flags": flags, "review_reasons": []}
     min_confidence = get_settings().min_confidence
@@ -163,22 +168,40 @@ async def classify_step(state: State) -> State:
         ]
     elif result.intent == "other":
         update["stop_reason"] = "This message isn't about a fee refund. Answer it directly."
-    _record(state, "classify", started, detail=result.model_dump(mode="json"), usage=usage)
+    detail = result.model_dump(mode="json")
+    if jev_check:
+        detail["jev"] = {
+            "instructions_probability": round(jev_check.probability, 3),
+            "latency_ms": jev_check.latency_ms,
+            "model": jev_check.model,
+        }
+    _record(state, "classify", started, detail=detail, usage=usage)
     return update
+
+
+async def _tool[T](timings: dict[str, int], name: str, fn: Callable[..., T], *args: Any) -> T:
+    """Run one read-only tool in a thread and log how long it took."""
+    started = time.perf_counter()
+    try:
+        return await asyncio.to_thread(fn, *args)
+    finally:
+        timings[name] = round((time.perf_counter() - started) * 1000)
+        log.info("tool.call", tool=name, latency_ms=timings[name])
 
 
 async def gather_evidence(state: State) -> State:
     started = time.perf_counter()
     member_id = state["conversation"].member_id
     today = state["today"]
+    tool_ms: dict[str, int] = {}
     try:
         accounts, transactions, refunds, good_standing, tone = await asyncio.wait_for(
             asyncio.gather(
-                asyncio.to_thread(get_member_accounts, member_id),
-                asyncio.to_thread(get_recent_transactions, member_id, 30, today),
-                asyncio.to_thread(get_refund_history, member_id, 12, today),
-                asyncio.to_thread(is_in_good_standing, member_id, 90, today),
-                asyncio.to_thread(get_policy, "reply-tone"),
+                _tool(tool_ms, "member_accounts", get_member_accounts, member_id),
+                _tool(tool_ms, "transactions", get_recent_transactions, member_id, 30, today),
+                _tool(tool_ms, "refund_history", get_refund_history, member_id, 12, today),
+                _tool(tool_ms, "good_standing", is_in_good_standing, member_id, 90, today),
+                _tool(tool_ms, "policy", get_policy, "reply-tone"),
             ),
             timeout=EVIDENCE_TIMEOUT_SECONDS,
         )
@@ -198,6 +221,7 @@ async def gather_evidence(state: State) -> State:
             "transactions": len(transactions),
             "refunds_last_12_months": len(refunds),
             "good_standing": good_standing,
+            "tool_latency_ms": tool_ms,
         },
     )
     return {
@@ -263,7 +287,7 @@ async def draft_step(state: State) -> State:
     started = time.perf_counter()
     classification = state.get("classification")
     if classification is None:
-        note = "No draft: the language model isn't available. Write the reply yourself."
+        note = "No draft: the AI assistant isn't available. Write the reply yourself."
         _record(state, "draft_reply", started, "skipped", detail={"note": note})
         return {"draft": None, "draft_note": note}
 

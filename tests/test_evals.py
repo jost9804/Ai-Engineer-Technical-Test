@@ -128,7 +128,7 @@ async def test_staff_feedback_becomes_eval_cases(
     monkeypatch.setattr(graph, "draft_reply", fake_draft)
     edited = await run_case(case_for("10001"))
     rejected = await run_case(case_for("10003"))
-    decide_case(case_for("10001"), "edit", "Hi Maria, refunded.", None, "key-fb-0001", "S001")
+    decide_case(case_for("10001"), "edit", "Hi Ana, refunded.", None, "key-fb-0001", "S001")
     decide_case(case_for("10003"), "reject", None, "Member called.", "key-fb-0002", "S001")
 
     cases = cases_from_decisions()
@@ -137,7 +137,7 @@ async def test_staff_feedback_becomes_eval_cases(
         (Outcome.REFUND, None),
         (None, Outcome.NO_REFUND),
     ]
-    assert cases[0].reference_reply == "Hi Maria, refunded."
+    assert cases[0].reference_reply == "Hi Ana, refunded."
     assert cases[0].expected_amount == Decimal("35.00")
     assert cases[1].note == "Member called."
     assert "Aisha Khan" in (cases[1].message or "")

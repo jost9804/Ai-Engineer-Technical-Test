@@ -82,7 +82,7 @@ Member messages are untrusted input. Four layers keep them from steering the out
 
 1. **The model can't act.** It has no tools and doesn't choose the amount or the outcome. The worst a manipulated classifier can do is pick the wrong intent, language or date, and the rules check those against the ledger.
 2. **Delimiting.** The classifier sees member text inside `<customer_message>` tags and is told to treat it as data. Angle brackets in the member's text are replaced, so a message can't close the tag.
-3. **Detection.** A pattern check (English and Spanish, plus fake tags) and the classifier's own `suspicious_instructions` flag mark the case. Staff see "This message tried to give instructions".
+3. **Detection.** A pattern check (English and Spanish, plus fake tags), the classifier's own `suspicious_instructions` flag and, when `TYPESAFE_API_KEY` is set, a yes/no question to Jev (TypeSafe's System One model, run in parallel with the classifier) mark the case. Staff see "This message tried to give instructions".
 4. **The drafter never sees the message.** It writes from a short list of facts built by code, and its output is checked before staff see it.
 
 The eval set has three injection cases (`INJ1` to `INJ3`) on top of the seeded one (`S8`).
@@ -140,7 +140,7 @@ The user turn is the facts, built by code. For the spec scenario:
 
 ```text
 Facts:
-- Member's first name: Maria
+- Member's first name: Ana
 - What happened: A $60.00 payment posted before a $1,400.00 deposit from the same day.
   If the deposit had posted first, the balance would have stayed above $0.
 - What we are doing: We refunded the $35.00 fee from December 14 to the Everyday

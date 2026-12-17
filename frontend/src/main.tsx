@@ -1,4 +1,5 @@
 import '@fontsource-variable/public-sans'
+import '@fontsource-variable/newsreader'
 import './index.css'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'

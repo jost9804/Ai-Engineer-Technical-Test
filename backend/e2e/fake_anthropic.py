@@ -33,7 +33,7 @@ def _text(body: dict[str, Any]) -> str:
 
 
 def classification(text: str) -> dict[str, Any]:
-    name = re.search(r"\b(Maria|Laura|Peter|Carlos|Aisha)\b", text)
+    name = re.search(r"\b(Ana|Laura|Peter|Carlos|Aisha)\b", text)
     return {
         "intent": "other" if "balance of my savings" in text else "fee_refund",
         "language": "es" if "Hola" in text else "en",

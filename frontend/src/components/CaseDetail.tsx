@@ -1,13 +1,15 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+
+import { staffName } from '../api/client'
 
 import { useCase, useRunCase } from '../api/hooks'
-import type { CaseDetail as CaseDetailData } from '../api/types'
+import type { CaseDetail as CaseDetailData, Recommendation } from '../api/types'
 import { STEP_NAMES, timeAgo, usd } from '../lib/format'
 import { AgentSteps } from './AgentSteps'
 import { CaseHistory } from './CaseHistory'
 import { ErrorNotice } from './ErrorNotice'
 import { RecommendationView } from './RecommendationView'
-import { DecisionView, ReplyPanel } from './ReplyPanel'
+import { DECIDE_SECTION_ID, DecisionView, ReplyPanel } from './ReplyPanel'
 import { StatusBadge } from './StatusBadge'
 
 export function CaseDetail({ caseId, onBack }: { caseId: number; onBack: () => void }) {
@@ -66,6 +68,10 @@ export function CaseDetail({ caseId, onBack }: { caseId: number; onBack: () => v
           </div>
 
           <CaseHistory history={data.history} />
+
+          {!reviewing && data.recommendation && !data.decision && (
+            <NextStepBar rec={data.recommendation} />
+          )}
         </>
       )}
     </article>
@@ -79,7 +85,9 @@ function CaseHeader({ data }: { data: CaseDetailData }) {
         <StatusBadge status={data.status} />
         <span className="text-[13px] text-muted">Member {data.member_id}</span>
       </div>
-      <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">{data.subject}</h1>
+      <h1 className="mt-2 font-display text-3xl font-medium tracking-tight text-navy">
+        {data.subject}
+      </h1>
 
       <ol className="mt-5 space-y-3">
         {data.messages.map((m, i) => (
@@ -88,7 +96,7 @@ function CaseHeader({ data }: { data: CaseDetailData }) {
             className={`max-w-[68ch] border-l-[3px] pl-4 ${m.author === 'member' ? 'border-navy' : 'border-navy/20'}`}
           >
             <p className="text-[13px] text-muted">
-              {m.author === 'member' ? 'Member' : `Staff ${m.author_id}`}, {timeAgo(m.created_at)}
+              {m.author === 'member' ? 'Member' : staffName(m.author_id)}, {timeAgo(m.created_at)}
             </p>
             <p className="mt-0.5 leading-relaxed whitespace-pre-line text-ink">{m.body}</p>
           </li>
@@ -131,6 +139,60 @@ function Reviewing({ steps }: { steps: string[] }) {
           {steps.length ? 'Working on the next step…' : 'Starting…'}
         </li>
       </ol>
+    </div>
+  )
+}
+
+const NEXT_STEP: Record<Recommendation['outcome'], string> = {
+  refund: 'Approve the refund and send the reply',
+  no_refund: 'Send the reply that explains why',
+  escalate: 'Send it to a supervisor',
+  ask_customer: 'Send the question to the member',
+  manual_review: 'Look at it yourself and write the reply',
+}
+
+/** Keeps the next step in view while Luis reads the evidence; hides once the reply is on screen. */
+function NextStepBar({ rec }: { rec: Recommendation }) {
+  const [replyInView, setReplyInView] = useState(false)
+
+  useEffect(() => {
+    const target = document.getElementById(DECIDE_SECTION_ID)
+    if (!target) return
+    const observer = new IntersectionObserver(([entry]) => setReplyInView(entry.isIntersecting), {
+      threshold: 0.25,
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [])
+
+  function goToReply() {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document
+      .getElementById(DECIDE_SECTION_ID)
+      ?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+  }
+
+  return (
+    <div
+      aria-hidden={replyInView}
+      className={`sticky bottom-0 -mx-6 mt-10 border-t border-navy/10 bg-white/95 px-6 py-3 backdrop-blur transition-[opacity,translate] duration-200 ease-(--ease-out-soft) lg:-mx-10 lg:px-10 ${
+        replyInView ? 'pointer-events-none translate-y-2 opacity-0' : ''
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-ink">
+          <span className="text-muted">Next step: </span>
+          <span className="font-semibold">{NEXT_STEP[rec.outcome]}</span>
+        </p>
+        <button
+          type="button"
+          className="btn-primary"
+          tabIndex={replyInView ? -1 : 0}
+          onClick={goToReply}
+        >
+          Review the reply
+        </button>
+      </div>
     </div>
   )
 }
