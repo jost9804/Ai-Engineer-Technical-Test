@@ -211,6 +211,20 @@ An edit means staff agreed with the decision but not the words: the case expects
 
 Policy assumptions (configurable in `.env`): staff can approve up to $50 per case, members can get up to 2 fee refunds per rolling 12 months, and a member is in good standing when no loan had a late fee in the last 90 days.
 
+## Deployment
+
+The public demo runs on a single Linux server with Docker Compose, behind a Cloudflare Tunnel:
+
+- `deploy/compose.server.yml` publishes no ports on the host. The web container joins the tunnel's Docker network as `fee-refund-web`, and the tunnel's public hostname points to `http://fee-refund-web:80`. HTTPS is handled by Cloudflare.
+- The server's `.env` has its own random database passwords and its own API key, readable only by the deploy user.
+- `TRUST_PROXY_HEADERS=true` makes the rate limits use the visitor's address (`CF-Connecting-IP`) instead of the proxy's.
+- `LLM_DAILY_BUDGET_USD` caps what the model can spend per day. Once it is reached, cases still get the rule-based recommendation, as when the model is down. A monthly limit on the API key's workspace adds a second cap.
+- `deploy/reset-demo.sh` puts the demo back to 10 open cases (by hand or from cron).
+
+```bash
+docker compose -f docker-compose.yml -f deploy/compose.server.yml up -d --build
+```
+
 ## Local development (without Docker)
 
 Requirements: [uv](https://docs.astral.sh/uv/) and a running Postgres (`docker compose up db`).
