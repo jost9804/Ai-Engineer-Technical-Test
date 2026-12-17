@@ -4,6 +4,7 @@ The database is real (the test database); the language model is replaced by fake
 tests are fast, free and deterministic.
 """
 
+import asyncio
 import os
 from datetime import date
 from typing import Any
@@ -190,3 +191,31 @@ async def test_a_case_already_running_is_rejected(fake_llm: None) -> None:
 async def test_missing_case() -> None:
     with pytest.raises(NotFound):
         await graph.run_case(99999)
+
+
+async def test_stream_sends_each_step_then_the_result(fake_llm: None) -> None:
+    events = [e async for e in graph.stream_case(case_id("10001"))]
+
+    steps = [e["step"] for e in events if e["event"] == "step"]
+    assert steps == [
+        "classify",
+        "gather_evidence",
+        "analyze_fee",
+        "apply_policy",
+        "draft_reply",
+        "finish",
+    ]
+    assert events[-1]["event"] == "done"
+    assert events[-1]["result"]["outcome"] == "refund"
+
+
+async def test_run_finishes_when_the_listener_leaves(fake_llm: None) -> None:
+    cid = case_id("10003")
+    events = graph.stream_case(cid)
+
+    first = await anext(events)
+    await events.aclose()  # the browser tab was closed
+    await asyncio.gather(*graph._RUNNING)
+
+    assert first == {"event": "step", "step": "classify"}
+    assert case("10003").status == "ready"

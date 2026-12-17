@@ -1,5 +1,6 @@
 """API tests against the test database, with the language model replaced by fakes."""
 
+import json
 import os
 import re
 from collections.abc import Iterator
@@ -127,6 +128,35 @@ def test_run_then_read_the_case(client: TestClient, fresh_data: None) -> None:
     assert all(re.search(r" ••\d{4}$", a["label"]) for a in detail["accounts"])
     assert [s["step"] for s in detail["steps"]][-1] == "finish"
     assert detail["messages"][0]["author"] == "member"
+
+
+def read_events(text: str) -> list[tuple[str, dict[str, object]]]:
+    events = []
+    for block in text.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines())
+        events.append((lines["event"], json.loads(lines["data"])))
+    return events
+
+
+def test_run_stream_sends_steps_then_the_result(client: TestClient, fresh_data: None) -> None:
+    cid = case_id("10001")
+
+    response = client.post(f"/cases/{cid}/run/stream")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = read_events(response.text)
+    assert events[0] == ("step", {"step": "classify"})
+    assert events[-1][0] == "done"
+    assert events[-1][1]["outcome"] == "refund"
+    assert client.get(f"/cases/{cid}").json()["status"] == "ready"
+
+
+def test_run_stream_on_a_missing_case_is_a_json_404(client: TestClient) -> None:
+    response = client.post("/cases/99999/run/stream")
+
+    assert response.status_code == 404
+    assert response.json()["message"] == "We couldn't find that case."
 
 
 def test_run_on_a_running_case_is_409(client: TestClient, fresh_data: None) -> None:

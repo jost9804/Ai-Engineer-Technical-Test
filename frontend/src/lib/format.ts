@@ -50,3 +50,14 @@ export function outcomeTitle(outcome: Outcome, amount: string | null): string {
       return 'Review this one yourself'
   }
 }
+
+/** Agent steps in words staff understand. */
+export const STEP_NAMES: Record<string, string> = {
+  classify: 'Read the message',
+  gather_evidence: 'Load accounts and transactions',
+  analyze_fee: 'Check the fee day',
+  apply_policy: 'Apply the refund policy',
+  draft_reply: 'Write the reply',
+  manual_review: 'Hand over to staff',
+  finish: 'Save the recommendation',
+}

@@ -16,6 +16,7 @@ import json
 import operator
 import sys
 import time
+from collections.abc import AsyncIterator
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal, TypedDict
@@ -441,15 +442,28 @@ def _mark_failed(case_id: int, run_id: str, exc: Exception) -> None:
     log.exception("agent_run_failed", case_id=case_id, run_id=run_id)
 
 
-async def run_case(case_id: int, today: date | None = None) -> dict[str, Any]:
+# Keeps background runs alive until they finish, even if nobody is listening anymore.
+_RUNNING: set[asyncio.Task[None]] = set()
+
+
+def stream_case(case_id: int, today: date | None = None) -> AsyncIterator[dict[str, Any]]:
+    """Start the agent on a case and return its events: each finished step, then the result.
+
+    Events: {"event": "step", "step": name} for each node, then {"event": "done", "result": ...}
+    or {"event": "error"}. The case is claimed before this returns, so a missing or busy
+    case raises NotFound or Conflict right away. The run itself happens in its own task:
+    if the caller stops listening, the analysis still finishes and is saved.
+    """
     conversation_id = claim_case(case_id)
     run_id = str(uuid4())
-    try:
-        conversation = await asyncio.to_thread(get_conversation, conversation_id)
-        if conversation is None:
-            raise NotFound("The conversation for this case is missing.")
-        state = await GRAPH.ainvoke(
-            {
+    events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+    async def work() -> None:
+        try:
+            conversation = await asyncio.to_thread(get_conversation, conversation_id)
+            if conversation is None:
+                raise NotFound("The conversation for this case is missing.")
+            initial: State = {
                 "case_id": case_id,
                 "run_id": run_id,
                 "today": today or date.today(),
@@ -457,11 +471,37 @@ async def run_case(case_id: int, today: date | None = None) -> dict[str, Any]:
                 "flags": [],
                 "review_reasons": [],
             }
-        )
-    except Exception as exc:
-        _mark_failed(case_id, run_id, exc)
-        raise
-    result: dict[str, Any] = state["result"]
+            async for update in GRAPH.astream(initial, stream_mode="updates"):
+                for step, changes in update.items():
+                    await events.put({"event": "step", "step": step})
+                    if changes and "result" in changes:
+                        await events.put({"event": "done", "result": changes["result"]})
+        except Exception as exc:
+            _mark_failed(case_id, run_id, exc)
+            await events.put({"event": "error", "exception": exc})
+        finally:
+            await events.put(None)
+
+    task = asyncio.create_task(work())
+    _RUNNING.add(task)
+    task.add_done_callback(_RUNNING.discard)
+
+    async def drain() -> AsyncIterator[dict[str, Any]]:
+        while (event := await events.get()) is not None:
+            yield event
+
+    return drain()
+
+
+async def run_case(case_id: int, today: date | None = None) -> dict[str, Any]:
+    result: dict[str, Any] | None = None
+    async for event in stream_case(case_id, today):
+        if event["event"] == "error":
+            raise event["exception"]
+        if event["event"] == "done":
+            result = event["result"]
+    if result is None:
+        raise RuntimeError("The agent finished without a recommendation.")
     return result
 
 

@@ -1,14 +1,5 @@
 import type { Recommendation, StepView } from '../api/types'
-
-const STEP_NAMES: Record<string, string> = {
-  classify: 'Read the message',
-  gather_evidence: 'Load accounts and transactions',
-  analyze_fee: 'Check the fee day',
-  apply_policy: 'Apply the refund policy',
-  draft_reply: 'Write the reply',
-  manual_review: 'Hand over to staff',
-  finish: 'Save the recommendation',
-}
+import { STEP_NAMES } from '../lib/format'
 
 const STATUS_NAMES: Record<string, string> = {
   ok: 'Done',

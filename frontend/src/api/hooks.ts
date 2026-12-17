@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 
-import { request } from './client'
+import { request, streamEvents } from './client'
 import type {
   CaseDetail,
   CaseSummary,
@@ -30,12 +31,19 @@ export function useCase(id: number | null) {
   })
 }
 
+/** Runs the agent and keeps the list of steps it has finished so far, for live progress. */
 export function useRunCase(id: number) {
   const client = useQueryClient()
-  return useMutation({
-    mutationFn: () => request<Recommendation>(`/cases/${id}/run`, { method: 'POST' }),
+  const [steps, setSteps] = useState<string[]>([])
+  const mutation = useMutation({
+    mutationFn: () =>
+      streamEvents<Recommendation>(`/cases/${id}/run/stream`, (event, data) => {
+        if (event === 'step') setSteps((done) => [...done, (data as { step: string }).step])
+      }),
+    onMutate: () => setSteps([]),
     onSettled: () => client.invalidateQueries({ queryKey: caseKeys.all }),
   })
+  return { ...mutation, steps }
 }
 
 export interface DecideVariables extends DecisionInput {

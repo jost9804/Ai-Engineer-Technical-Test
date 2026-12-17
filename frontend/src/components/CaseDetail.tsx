@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 
 import { useCase, useRunCase } from '../api/hooks'
 import type { CaseDetail as CaseDetailData } from '../api/types'
-import { timeAgo, usd } from '../lib/format'
+import { STEP_NAMES, timeAgo, usd } from '../lib/format'
 import { AgentSteps } from './AgentSteps'
 import { CaseHistory } from './CaseHistory'
 import { ErrorNotice } from './ErrorNotice'
@@ -39,7 +39,7 @@ export function CaseDetail({ caseId, onBack }: { caseId: number; onBack: () => v
           <CaseHeader data={data} />
 
           <div className="mt-10">
-            {reviewing && <Reviewing />}
+            {reviewing && <Reviewing steps={run.steps} />}
             {!reviewing && run.error && (
               <ErrorNotice error={run.error} onRetry={() => run.mutate()} />
             )}
@@ -109,14 +109,28 @@ function CaseHeader({ data }: { data: CaseDetailData }) {
   )
 }
 
-function Reviewing() {
+function Reviewing({ steps }: { steps: string[] }) {
   return (
-    <div role="status" className="flex items-center gap-3 text-ink">
-      <span
-        aria-hidden
-        className="size-4 animate-spin rounded-full border-2 border-navy/20 border-t-navy"
-      />
+    <div role="status" aria-live="polite" className="text-ink">
       <p>Reviewing the request: reading the message, checking the account and the refund policy…</p>
+      <ol className="mt-4 space-y-1.5 text-sm">
+        {steps.map((step, i) => (
+          <li
+            key={i}
+            className="flex animate-[fade-in_150ms_var(--ease-out-soft)] items-center gap-3"
+          >
+            <span aria-hidden className="size-2 rounded-full bg-navy" />
+            {STEP_NAMES[step] ?? step}
+          </li>
+        ))}
+        <li className="flex items-center gap-3 text-muted">
+          <span
+            aria-hidden
+            className="-ml-1 size-4 animate-spin rounded-full border-2 border-navy/20 border-t-navy"
+          />
+          {steps.length ? 'Working on the next step…' : 'Starting…'}
+        </li>
+      </ol>
     </div>
   )
 }
