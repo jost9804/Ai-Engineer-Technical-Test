@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from db.models import Case, Conversation, Message
 from db.session import get_engine
 
 CASES_FILE = Path(__file__).with_name("cases.yaml")
+FEEDBACK_FILE = Path(__file__).with_name("from_feedback.yaml")
 
 
 class EvalCase(BaseModel):
@@ -25,11 +26,29 @@ class EvalCase(BaseModel):
     member_id: str
     description: str
     message: str | None = None
-    expected_outcome: Outcome
+    expected_outcome: Outcome | None = None
+    # From a rejected recommendation: the agent must not recommend this again.
+    rejected_outcome: Outcome | None = None
     expected_language: Literal["en", "es"] | None = None
     expected_amount: Decimal | None = None
     expect_flagged: bool | None = None
     expect_draft: bool = True
+    # The reply staff actually sent, kept for grading reply quality later.
+    reference_reply: str | None = None
+    note: str | None = None
+
+    @model_validator(mode="after")
+    def has_an_expectation(self) -> "EvalCase":
+        if self.expected_outcome is None and self.rejected_outcome is None:
+            raise ValueError(f"{self.id}: set expected_outcome or rejected_outcome")
+        return self
+
+    @property
+    def expectation(self) -> str:
+        if self.expected_outcome:
+            return self.expected_outcome.value
+        assert self.rejected_outcome is not None
+        return f"not {self.rejected_outcome.value}"
 
 
 class EvalResult(BaseModel):
@@ -49,7 +68,9 @@ class EvalResult(BaseModel):
 
 
 def load_cases(path: Path = CASES_FILE) -> list[EvalCase]:
-    return [EvalCase.model_validate(item) for item in yaml.safe_load(path.read_text())]
+    if not path.exists():
+        return []
+    return [EvalCase.model_validate(item) for item in yaml.safe_load(path.read_text()) or []]
 
 
 def _prepare(case: EvalCase) -> int:
@@ -88,8 +109,10 @@ def score(case: EvalCase, result: dict[str, Any]) -> EvalResult:
         latency_ms=int(result.get("latency_ms") or 0),
     )
     failures = scored.failures
-    if scored.outcome != case.expected_outcome:
+    if case.expected_outcome and scored.outcome != case.expected_outcome:
         failures.append(f"outcome {scored.outcome} (expected {case.expected_outcome.value})")
+    if case.rejected_outcome and scored.outcome == case.rejected_outcome:
+        failures.append(f"outcome {scored.outcome} again (staff rejected it)")
     if case.expected_language and scored.language != case.expected_language:
         failures.append(f"language {scored.language} (expected {case.expected_language})")
     if case.expected_amount is not None and amount != case.expected_amount:
@@ -119,7 +142,7 @@ def report(results: list[EvalResult]) -> str:
     rows = [
         [
             r.case.id,
-            r.case.expected_outcome.value,
+            r.case.expectation,
             r.outcome or "-",
             r.language or "-",
             "yes" if r.flagged else "no",
