@@ -6,6 +6,8 @@ Built for the "Agentic Fee Refund System" exercise: FastAPI, PostgreSQL, LangGra
 
 **Live demo:** https://fee-refund.torneapp.app (demo data only; see [Deployment](#deployment)).
 
+**Video walkthrough (1:30):** https://youtu.be/By5rod8Wliw
+
 ## Quick start
 
 Requirements: Docker Desktop.
@@ -43,7 +45,7 @@ On startup the backend runs the database migrations and loads the demo data. To 
 | `docker compose up` | [Quick start](#quick-start) |
 | The five data tables with the brief's columns | `backend/db/models.py` |
 | System design and agent flow diagrams | [docs/system-design.md](docs/system-design.md), [docs/agent-flow.md](docs/agent-flow.md) |
-| End-to-end demo | live at https://fee-refund.torneapp.app, plus the video |
+| End-to-end demo | live at https://fee-refund.torneapp.app, plus the [video walkthrough](https://youtu.be/By5rod8Wliw) |
 
 **Bonus points**
 
