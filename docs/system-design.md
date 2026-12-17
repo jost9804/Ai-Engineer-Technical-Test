@@ -86,5 +86,6 @@ The database has the last word: `decisions.case_id` and `decisions.idempotency_k
 
 ### Scaling and cost
 
-- The agent run happens inside the request today (2 to 5 seconds with the model). With more volume, `POST /run` would put a job on SQS and a worker would run the graph; the UI already shows a "reviewing" state and would poll or listen to server-sent events.
+- The agent run happens inside the API process today (2 to 5 seconds with the model), in its own task, and each step streams to the screen with server-sent events. With more volume, `POST /run` would put a job on SQS and a worker would run the graph, publishing the same step events.
+- The MCP server (`backend/mcp_server.py`) can run next to the API as its own read-only service, with the `agent_ro` credentials only.
 - Most of the cost per case is the drafter. The classifier runs on Haiku, which is about 20 times cheaper per token than Sonnet (see the README).

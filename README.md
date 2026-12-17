@@ -187,7 +187,8 @@ An edit means staff agreed with the decision but not the words: the case expects
 
 ## Quality checks
 
-- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: ruff, mypy and pytest against a Postgres service for the backend; oxlint, Prettier, Vitest and the production build for the frontend.
+- **CI** (`.github/workflows/ci.yml`) runs on every push and pull request: ruff, mypy and pytest against a Postgres service for the backend; oxlint, Prettier, Vitest and the production build for the frontend; and the end-to-end tests.
+- **End-to-end tests** (`frontend/e2e/`, Playwright) drive the production build of the review screen against the real API and database, with a fake Claude API in place of the model (`backend/e2e/fake_anthropic.py`, reached through `ANTHROPIC_BASE_URL`, so the app code is unchanged). One test refunds a fair fee in two clicks; the other has the model answer 529 Overloaded and checks that the rules still run, the reason is shown and staff can write the reply. Run them with `cd frontend && npx playwright install chromium && npm run e2e`.
 - **pre-commit** runs the same linters and formatters before each commit. Install it once with `uvx pre-commit install` (needs uv and Node).
 
 ## Database
@@ -256,7 +257,7 @@ backend/
   db/         models, migrations and seed data
   core/       settings, logging, errors
   mcp_server.py  read-only MCP server with the evidence tools
-frontend/     staff review screen (React, TanStack Query, Tailwind)
+frontend/     staff review screen (React, TanStack Query, Tailwind); e2e/ has the Playwright tests
 evals/        eval cases and runner (real language model)
 tests/        automated tests
 docs/         architecture and agent flow diagrams
@@ -264,12 +265,9 @@ docs/         architecture and agent flow diagrams
 
 ## With more time
 
-- **Run the agent in the background.** Put `POST /run` on a queue (SQS) with a worker, and stream each step to the screen with server-sent events.
+- **Run the agent on a worker.** Steps already stream to the screen; with more volume, `POST /run` would put a job on a queue (SQS) and a worker would run the graph.
 - **Staff sign-in and roles**, so escalated refunds go to a supervisor's queue and are approved there.
-- **Audit log on the screen**: who did what and when, for each case.
-- **Feedback loop**: every edit or rejection becomes a new eval case.
-- **Prompt caching** for the stable part of the prompts once volume grows.
-- **End-to-end tests** with Playwright: the happy path and the model being down.
+- **Grade reply quality** in the evals, comparing drafts with the replies staff sent (`reference_reply`).
 - **pgvector** for policy search if the number of policies grows.
 
 ## Notes

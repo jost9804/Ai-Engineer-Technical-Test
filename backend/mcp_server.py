@@ -1,6 +1,6 @@
 """MCP server with the agent's read-only evidence tools.
 
-Lets an MCP client (Claude Desktop, Claude Code, an IDE) look up the same evidence the agent
+Lets any MCP client (a desktop chat app, an IDE) look up the same evidence the agent
 uses: accounts, transactions, refund history, good standing, the fee day analysis and the
 policies. It connects as the read-only `agent_ro` database user, never returns full
 account numbers, and has no tool that changes anything: refunds stay in the review screen.
