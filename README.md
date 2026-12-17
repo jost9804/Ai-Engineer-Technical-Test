@@ -81,9 +81,13 @@ Every step writes a row to `agent_runs` (status, latency, tokens, cost, error).
 |---|---|
 | `GET /health` | API and database status. |
 | `GET /cases` | Case list for the review screen. |
-| `GET /cases/{id}` | Conversation, masked accounts (`••4521`), recommendation, evidence, decision and agent steps. |
+| `GET /cases/{id}` | Conversation, masked accounts (`••4521`), recommendation, evidence, decision, agent steps and history. |
 | `POST /cases/{id}/run` | Runs the agent. `409` if it is already running. Limited to 5 per minute. |
+| `POST /cases/{id}/run/stream` | Same, but sends each step as it finishes (server-sent events: `step`, then `done` or `error`). |
+| `GET /stats` | Number of analyses and what the language model cost, in total and per analysis. |
 | `POST /cases/{id}/decision` | `{"action": "approve" \| "edit" \| "reject", "reply"?, "note"?}` with an `Idempotency-Key` header. |
+
+The streamed run is a `POST` because it starts the analysis, and the screen reads it with `fetch` rather than `EventSource` so it can show the server's error messages. The agent runs in its own task: if the browser disconnects halfway, the analysis still finishes and is saved, so a case can't get stuck in "running".
 
 Decisions are safe to retry: the same key returns the same answer, and a second decision on a case returns `409`. Approving a refund posts a `COURTESY PAY FEE REFUND` transaction and an audit log entry in the same database transaction. The amount always comes from the recommendation, never from the request.
 
@@ -94,7 +98,10 @@ Errors always look like `{"message": "...", "request_id": "..."}`. The `X-Reques
 - **Queue** on the left: open requests and decided ones, with status, suggested refund and a mark on messages that tried to give instructions.
 - **Request** on the right, in the order staff need it: the member's message, the suggested decision and its reason, what we found (the fee day in posting order, the same day replayed with deposits first, the policy checks and the exact policy text), the reply, and the actions.
 - **Actions**: approve and send the drafted reply, edit it first, or reject the recommendation. Each click creates its own `Idempotency-Key`, so a retried request can't refund twice. A typical refund takes two clicks: open the request, approve.
-- **See how this was decided** lists each agent step with its time and cost.
+- **Live progress**: while the agent works, each finished step appears as it happens.
+- **See how this was decided** lists each agent step with its time, cost and tokens read from the prompt cache.
+- **History** tells the story of the case from the audit log: what the assistant recommended, the refund posted, and who approved, edited or rejected it, with their note.
+- **Cost** of the assistant so far, in total and per analysis, at the bottom of the queue.
 - Errors show the server's message and a reference (the request ID) to share with support.
 
 ## Language model
@@ -104,6 +111,7 @@ Set `ANTHROPIC_API_KEY` in `.env`. Without it the app still works: cases get the
 - Classifier: `claude-haiku-5-5`, drafter: `claude-sonnet-5-5` (both configurable).
 - 20 second timeout and 2 retries per call.
 - On the Claude API, the drafter uses server-side fallbacks: if a request is refused, it is retried on a fallback model.
+- **Prompt caching**: both system prompts are marked with `cache_control`, since they are the same for every case, and cache reads and writes are priced into each step's cost. Today the prompts are shorter than the 512-token minimum that Haiku 5.5 and Sonnet 5.5 need to cache, so the API sends them normally at no extra cost. Caching starts to pay off as soon as the prompts grow, for example with more policy text.
 - To use Amazon Bedrock instead, set `LLM_PROVIDER=bedrock` and `AWS_REGION`; credentials come from the usual AWS environment.
 
 **Cost per case (estimate).** Typical sizes: the classifier reads about 600 tokens and writes about 100; the drafter reads about 450 and writes about 150. At current prices (Haiku $0.10 / $0.50, Sonnet $2 / $10 per million input / output tokens):
@@ -120,6 +128,32 @@ Run the agent on one case from the command line:
 ```bash
 cd backend
 uv run python -m agents.graph 1
+```
+
+## MCP server
+
+`backend/mcp_server.py` exposes the agent's evidence tools to any MCP client, so the same lookups can be used from a chat assistant or an IDE: `member_accounts`, `recent_transactions`, `refund_history`, `good_standing`, `fee_days` (the deterministic posting-order check) and `search_policies`.
+
+- It connects as the read-only `agent_ro` database user and has no tool that changes anything. Refunds only happen in the review screen.
+- Account numbers are masked, and inputs are validated (member number format, day and month ranges).
+- Every tool is marked read-only for the client.
+
+```bash
+cd backend
+uv run python -m mcp_server   # stdio
+```
+
+Example client configuration (Claude Desktop, `claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "fee-refund-evidence": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/repo/backend", "run", "python", "-m", "mcp_server"]
+    }
+  }
+}
 ```
 
 ## Evals
@@ -141,6 +175,15 @@ uv run python ../evals/run.py S5 INJ2   # some cases
 ```
 
 Results with the real model are not recorded in this repository yet: they need an API key. The runner itself is tested without the model in `tests/test_evals.py`, and that test already caught a gap (Spanish instructions and fake closing tags were not flagged), which is now fixed.
+
+**Feedback loop.** Every reply staff edit and every recommendation they reject can become a new eval case:
+
+```bash
+uv run python ../evals/export_feedback.py   # writes evals/from_feedback.yaml
+uv run python ../evals/run.py --feedback     # runs the 13 cases plus the feedback ones
+```
+
+An edit means staff agreed with the decision but not the words: the case expects the same decision and keeps the reply they sent as a reference. A rejection means the decision was wrong: the case fails if the agent recommends the same thing again, and is marked for someone to add the right answer. Cases already in the file are never overwritten, so labels added by hand survive. In production the case would also store a snapshot of the account data at decision time; here it replays the member's message on the seeded demo ledger.
 
 ## Quality checks
 
@@ -212,6 +255,7 @@ backend/
   services/   case views, decisions, refund execution
   db/         models, migrations and seed data
   core/       settings, logging, errors
+  mcp_server.py  read-only MCP server with the evidence tools
 frontend/     staff review screen (React, TanStack Query, Tailwind)
 evals/        eval cases and runner (real language model)
 tests/        automated tests
