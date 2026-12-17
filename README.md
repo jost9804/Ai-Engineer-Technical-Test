@@ -4,6 +4,8 @@ A web app that helps credit union staff review overdraft fee refund requests. An
 
 Built for the "Agentic Fee Refund System" exercise: FastAPI, PostgreSQL, LangGraph and Claude on the backend, React on the frontend.
 
+**Live demo:** https://fee-refund.torneapp.app (demo data only; see [Deployment](#deployment)).
+
 ## Quick start
 
 Requirements: Docker Desktop.
