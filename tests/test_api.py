@@ -156,7 +156,7 @@ def test_double_decision_posts_a_single_refund(client: TestClient, fresh_data: N
     assert refunds_for("10001") == 1
     with Session(get_engine()) as session:
         actions = session.scalars(select(AuditLog.action).where(AuditLog.case_id == cid)).all()
-    assert sorted(actions) == ["decision.approve", "refund.executed"]
+    assert sorted(actions) == ["agent.recommended", "decision.approve", "refund.executed"]
 
 
 def test_refund_updates_the_ledger(client: TestClient, fresh_data: None) -> None:
@@ -190,6 +190,35 @@ def test_reject_posts_no_refund(client: TestClient, fresh_data: None) -> None:
     assert result["status"] == 200
     assert result["refund"] is None
     assert refunds_for("10001") == 0
+
+
+def test_history_tells_the_story_of_the_case(client: TestClient, fresh_data: None) -> None:
+    cid = case_id("10001")
+    client.post(f"/cases/{cid}/run")
+    decide(client, cid, "key-history-01", action="approve")
+
+    history = client.get(f"/cases/{cid}").json()["history"]
+
+    assert [(h["actor"], h["action"]) for h in history] == [
+        ("agent", "agent.recommended"),
+        ("S001", "refund.executed"),
+        ("S001", "decision.approve"),
+    ]
+    assert history[0]["summary"] == "The assistant recommended: refund $35.00."
+    assert history[1]["summary"].startswith("Refund of $35.00 posted, reference ")
+    assert history[2]["summary"] == "Staff S001 approved the recommendation."
+
+
+def test_reject_note_is_in_the_history(client: TestClient, fresh_data: None) -> None:
+    cid = case_id("10003")
+    client.post(f"/cases/{cid}/run")
+    decide(client, cid, "key-history-02", action="reject", note="Member called.")
+
+    history = client.get(f"/cases/{cid}").json()["history"]
+
+    assert (
+        history[-1]["summary"] == 'Staff S001 rejected the recommendation. Note: "Member called."'
+    )
 
 
 def test_amount_cannot_be_sent_by_the_client(client: TestClient, fresh_data: None) -> None:

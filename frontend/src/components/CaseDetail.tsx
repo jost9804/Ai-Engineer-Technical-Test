@@ -4,6 +4,7 @@ import { useCase, useRunCase } from '../api/hooks'
 import type { CaseDetail as CaseDetailData } from '../api/types'
 import { timeAgo, usd } from '../lib/format'
 import { AgentSteps } from './AgentSteps'
+import { CaseHistory } from './CaseHistory'
 import { ErrorNotice } from './ErrorNotice'
 import { RecommendationView } from './RecommendationView'
 import { DecisionView, ReplyPanel } from './ReplyPanel'
@@ -63,6 +64,8 @@ export function CaseDetail({ caseId, onBack }: { caseId: number; onBack: () => v
               </div>
             )}
           </div>
+
+          <CaseHistory history={data.history} />
         </>
       )}
     </article>

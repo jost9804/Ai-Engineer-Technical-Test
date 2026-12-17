@@ -115,6 +115,13 @@ export interface StepView {
   error: string | null
 }
 
+export interface HistoryEntry {
+  actor: string
+  action: string
+  summary: string
+  created_at: string
+}
+
 export interface CaseDetail {
   id: number
   member_id: string
@@ -127,6 +134,7 @@ export interface CaseDetail {
   recommendation: Recommendation | null
   decision: DecisionResult | null
   steps: StepView[]
+  history: HistoryEntry[]
   created_at: string
   updated_at: string
 }

@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from agents.rules import Outcome
 from agents.schemas import CaseRecommendation
-from core.banking import mask_account
+from core.banking import mask_account, usd
 from core.errors import NotFound
-from db.models import AgentRun, Case, Conversation
+from db.models import AgentRun, AuditLog, Case, Conversation
 from db.session import get_engine
 from services.decision_service import DecisionResult, get_decision
 from tools.evidence import get_member_accounts
@@ -59,6 +59,13 @@ class StepView(BaseModel):
     error: str | None
 
 
+class HistoryEntry(BaseModel):
+    actor: str
+    action: str
+    summary: str
+    created_at: datetime
+
+
 class CaseDetail(BaseModel):
     id: int
     member_id: str
@@ -71,8 +78,41 @@ class CaseDetail(BaseModel):
     recommendation: CaseRecommendation | None
     decision: DecisionResult | None
     steps: list[StepView]
+    history: list[HistoryEntry]
     created_at: datetime
     updated_at: datetime
+
+
+OUTCOME_PHRASES = {
+    Outcome.REFUND: "refund {amount}",
+    Outcome.NO_REFUND: "no refund",
+    Outcome.ESCALATE: "send to a supervisor ({amount})",
+    Outcome.ASK_CUSTOMER: "ask the member which fee they mean",
+    Outcome.MANUAL_REVIEW: "review by staff",
+}
+
+
+def describe(entry: AuditLog) -> str:
+    """One plain sentence for each audit log entry."""
+    d = entry.details or {}
+    note = f' Note: "{d["note"]}"' if d.get("note") else ""
+    match entry.action:
+        case "agent.recommended":
+            amount = usd(Decimal(d["amount"])) if d.get("amount") else ""
+            phrase = OUTCOME_PHRASES[Outcome(d["outcome"])].format(amount=amount)
+            flag = " The message tried to give instructions." if d.get("flagged") else ""
+            return f"The assistant recommended: {phrase}.{flag}"
+        case "agent.failed":
+            return "The analysis failed and the case went to staff."
+        case "refund.executed":
+            return f"Refund of {usd(Decimal(d['amount']))} posted, reference {d['posting_ref']}."
+        case "decision.approve":
+            return f"Staff {entry.actor} approved the recommendation.{note}"
+        case "decision.edit":
+            return f"Staff {entry.actor} edited the reply and approved it.{note}"
+        case "decision.reject":
+            return f"Staff {entry.actor} rejected the recommendation.{note}"
+    return entry.action
 
 
 def _recommendation(case: Case) -> CaseRecommendation | None:
@@ -165,6 +205,14 @@ def get_case(case_id: int) -> CaseDetail:
                     error=s.error,
                 )
                 for s in steps
+            ],
+            history=[
+                HistoryEntry(
+                    actor=e.actor, action=e.action, summary=describe(e), created_at=e.created_at
+                )
+                for e in session.scalars(
+                    select(AuditLog).where(AuditLog.case_id == case.id).order_by(AuditLog.id)
+                )
             ],
             created_at=case.created_at,
             updated_at=case.updated_at,

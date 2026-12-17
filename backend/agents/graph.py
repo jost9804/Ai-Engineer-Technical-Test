@@ -44,7 +44,7 @@ from agents.schemas import CaseRecommendation, FeeView, PolicyQuote
 from core.config import get_settings
 from core.errors import Conflict, NotFound
 from core.logging import configure_logging
-from db.models import AgentRun, Case
+from db.models import AgentRun, AuditLog, Case
 from db.session import get_engine
 from tools.evidence import (
     get_conversation,
@@ -59,6 +59,8 @@ from tools.schemas import ConversationInfo, SubAccountInfo, Tx
 log = structlog.get_logger()
 
 EVIDENCE_TIMEOUT_SECONDS = 10.0
+# Name used for the agent in the audit log.
+AGENT_ACTOR = "agent"
 INJECTION_FLAG = (
     "The message contains instructions aimed at our systems. They were ignored: "
     "the recommendation follows policy only."
@@ -342,6 +344,20 @@ async def finish(state: State) -> State:
         case.status = status
         case.reason = rec.reason
         case.recommendation = result.model_dump(mode="json")
+        session.add(
+            AuditLog(
+                actor=AGENT_ACTOR,
+                action="agent.recommended",
+                case_id=case.id,
+                details={
+                    "run_id": state["run_id"],
+                    "outcome": rec.outcome.value,
+                    "amount": str(rec.amount) if rec.amount is not None else None,
+                    "status": status,
+                    "flagged": bool(result.flags),
+                },
+            )
+        )
 
     _record(state, "finish", started, detail={"outcome": rec.outcome.value, "status": status})
     return {"result": result.model_dump(mode="json")}
@@ -405,6 +421,14 @@ def _mark_failed(case_id: int, run_id: str, exc: Exception) -> None:
         case = session.get_one(Case, case_id)
         case.status = "needs_review"
         case.reason = reason
+        session.add(
+            AuditLog(
+                actor=AGENT_ACTOR,
+                action="agent.failed",
+                case_id=case_id,
+                details={"run_id": run_id, "error": type(exc).__name__},
+            )
+        )
         session.add(
             AgentRun(
                 case_id=case_id,
