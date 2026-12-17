@@ -4,6 +4,7 @@ Every call returns how many tokens it used and how long it took, so each agent s
 record its cost. Any failure becomes `LLMUnavailable` with a reason staff can read.
 """
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -14,6 +15,7 @@ import anthropic
 from anthropic.types import TextBlockParam
 from pydantic import BaseModel, ValidationError
 
+from agents.budget import BUDGET_REACHED, budget_reached
 from core.config import get_settings
 
 
@@ -131,12 +133,18 @@ def _not_configured() -> LLMUnavailable:
     return LLMUnavailable("No language model is configured (ANTHROPIC_API_KEY is empty).")
 
 
+async def _check_available() -> None:
+    if not llm_configured():
+        raise _not_configured()
+    if await asyncio.to_thread(budget_reached):
+        raise LLMUnavailable(BUDGET_REACHED)
+
+
 async def parse[T: BaseModel](
     *, model: str, system: str, user: str, output_type: type[T], max_tokens: int = 2000
 ) -> tuple[T, Usage]:
     """Ask for an answer that matches `output_type` exactly (structured output)."""
-    if not llm_configured():
-        raise _not_configured()
+    await _check_available()
     started = time.perf_counter()
     try:
         response = await get_client().messages.parse(
@@ -164,8 +172,7 @@ async def complete(
     *, model: str, system: str, user: str, max_tokens: int = 1500
 ) -> tuple[str, Usage]:
     """Free text answer. On the Claude API, a refused request is retried on a fallback model."""
-    if not llm_configured():
-        raise _not_configured()
+    await _check_available()
     client = get_client()
     started = time.perf_counter()
     request: dict[str, Any] = {

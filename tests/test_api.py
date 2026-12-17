@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from agents import graph
+from agents.budget import spent_today
 from agents.classifier import Classification
 from agents.drafter import ReplyBrief
 from agents.llm import Usage
@@ -111,6 +112,12 @@ def test_stats_add_up_the_cost_of_each_analysis(client: TestClient, fresh_data: 
     assert stats["analyses"] == 2
     assert Decimal(stats["total_cost_usd"]) == Decimal("0.0004")
     assert Decimal(stats["average_cost_usd"]) == Decimal("0.0002")
+
+
+def test_spent_today_adds_up_todays_model_costs(client: TestClient, fresh_data: None) -> None:
+    client.post(f"/cases/{case_id('10001')}/run")
+
+    assert spent_today() == Decimal("0.0002")
 
 
 def test_missing_case_gives_a_friendly_404(client: TestClient) -> None:

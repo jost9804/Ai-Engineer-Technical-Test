@@ -1,0 +1,29 @@
+# Server setup: nothing is published on the host. The only way in is a Cloudflare Tunnel that
+# reaches the web container over the tunnel's Docker network (TUNNEL_NETWORK in .env).
+#
+#   docker compose -f docker-compose.yml -f deploy/compose.server.yml up -d --build
+name: fee-refund
+
+services:
+  db:
+    ports: !reset []
+    restart: unless-stopped
+
+  backend:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY_HEADERS: "true"
+
+  frontend:
+    ports: !reset []
+    restart: unless-stopped
+    networks:
+      default:
+      tunnel:
+        aliases: [fee-refund-web]
+
+networks:
+  tunnel:
+    name: ${TUNNEL_NETWORK:?Set TUNNEL_NETWORK in .env to the Docker network of the tunnel}
+    external: true

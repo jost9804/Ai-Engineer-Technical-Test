@@ -232,3 +232,13 @@ def test_manual_review_has_no_brief() -> None:
     rec = Recommendation(outcome=Outcome.MANUAL_REVIEW, reason="Model down")
 
     assert build_brief(rec, fee_day(), [fee_day()], None, "en") is None
+
+
+async def test_daily_budget_stops_model_calls(configured: pytest.MonkeyPatch) -> None:
+    client = fake_client(response(parsed=CLASSIFICATION))
+    configured.setattr(llm, "get_client", lambda: client)
+    configured.setattr(llm, "budget_reached", lambda: True)
+
+    with pytest.raises(llm.LLMUnavailable, match="budget for the language model is used up"):
+        await ask()
+    assert client.messages.requests == []
